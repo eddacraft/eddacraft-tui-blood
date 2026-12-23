@@ -1,0 +1,5 @@
+namespace eddatui
+
+test "ci_rejects_failing_fixture" {
+    assert 1u64 == 2u64
+}
