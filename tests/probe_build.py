@@ -20,9 +20,13 @@ def built_probe(package):
         for name in ("pkg", "examples", ".blood/pkgs"):
             shutil.copytree(ROOT / name, work / name)
         binary = work / package.replace("_", "-")
-        for args in (["check"], ["--frozen", "build", f"{package}.main", "-o", binary]):
-            subprocess.run(
-                ["blood", *args], cwd=work, stdin=subprocess.DEVNULL,
-                check=True, timeout=120,
-            )
+        # A second compiler invocation here competes with other probes
+        # for the native test's 30-second budget. The parent checks the
+        # full workspace, including a frozen check, before running tests.
+        subprocess.run(
+            ["blood", "build", f"{package}.main", "-o", binary],
+            cwd=work, stdin=subprocess.DEVNULL, check=True, timeout=120,
+        )
+        if (work / "package.lock").read_bytes() != (ROOT / "package.lock").read_bytes():
+            raise AssertionError("probe build changed the dependency lock")
         yield binary
