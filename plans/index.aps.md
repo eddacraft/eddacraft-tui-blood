@@ -55,10 +55,10 @@ the underlying toolkit already provides a primitive.
 | Terminal detection, session lifecycle and recovery | TERM-001, TERM-003 | [Partial](../tests/terminal_session.py). Linux PTY recovery tested. Native Windows and macOS unverified. |
 | Screen navigation, keyboard, paste, mouse and wake handling | TERM-002 | [Partial](../docs/events.md). Headless routing and private Linux wake and close tests. Live consoles remain unverified. |
 | Optional CLI runner and plain output | TERM-004 | Missing |
-| OSC 7501 program status | TERM-005 | Missing |
+| OSC 7501 program status | TERM-005 | [Partial](../pkg/eddatui/program_status_tests.blood). Caller-routed negotiation, limits and cleanup tested. Emulator support unverified. |
 | Streaming text, cached layout and exclusions | TEXT-001, TEXT-002, TEXT-003 | [Partial](../pkg/eddatui/prepared_tests.blood). Styled chunks and [cached exclusion layout](../pkg/eddatui/layout_tests.blood) tested. Streaming workload comparison remains open. |
 | JSON graph validation, binding and sanitisation | SPEC-001, SPEC-002 | [Partial](../pkg/eddatui/spec_tests.blood). Three templates validated. [Binding tests](../pkg/eddatui/spec_walk_tests.blood) cover sanitisation and traversal limits. Catalogue rendering remains open. |
-| Custom components, responsive catalogue and charts | SPEC-003, SPEC-004 | Missing |
+| Custom components, responsive catalogue and charts | SPEC-003, SPEC-004 | [Partial](../examples/weather/weather_tests.blood). External renderer and four built-ins. Full catalogue and chart coverage remain open. |
 | Graph layout, selection, viewport and graph changes | FLOW-001, FLOW-002, FLOW-003 | Missing. [Geometry probe](../docs/flow.md) only. |
 | Forms, wrappers, modals and overlays | KIT-001 | Missing |
 | Multiline editor and protected context | KIT-002 | Missing |

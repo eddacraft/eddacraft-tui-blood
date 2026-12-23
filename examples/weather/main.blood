@@ -1,0 +1,58 @@
+namespace weather
+
+priv fn dashboard() -> eddatui.RenderSpec fails { eddatui.SpecError } {
+    eddatui.parse_spec(r#"{
+        "title":"Coastal conditions","version":"1","root":"bulletin","elements":{
+            "bulletin":{"type":"Advisories","props":{"items":{"$data":"alerts"}},
+                        "children":["status","temperature","stations"]},
+            "status":{"type":"StatusBadge","props":{"status":{"$data":"status"},"label":{"$data":"outlook"}}},
+            "temperature":{"type":"MetricCard","props":{"label":"Air °C","value":{"$data":"temperature"}}},
+            "stations":{"type":"Table","props":{"columns":["Station","Wind km/h"],"rows":{"$data":"wind"}}}
+        }}"#)?
+}
+
+priv fn morning() -> std.json.Value fails { std.json.Bad } {
+    std.json.Value.parse(r#"{
+        "status":"info","outlook":"Clear","temperature":19,
+        "wind":[["Harbour",12],["Point",18]],
+        "alerts":[{"message":"High UV"},{"message":"Low tide at noon"}]
+    }"#)?
+}
+
+priv fn evening() -> std.json.Value fails { std.json.Bad } {
+    std.json.Value.parse(r#"{
+        "status":"warn","outlook":"Storm","temperature":15,
+        "wind":[["Harbour",45],["Point",53]],
+        "alerts":[{"message":"Strong gusts"},{"message":"Heavy rain"}]
+    }"#)?
+}
+
+priv fn draw(registry: eddatui.SpecRegistry<Weather>, spec: eddatui.RenderSpec, data: std.json.Value, mut grid: terminal.Grid) -> eddatui.Frame {
+    terminal.clear(mut grid)
+    let area = eddatui.SpecArea { width: grid.cols, height: grid.rows }
+    let state = Weather {}
+    let _ = registry.render(spec, data, mut state, mut grid, area)
+    eddatui.capture(grid, "")
+}
+
+priv fn show(frame: eddatui.Frame) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    for i: u64 in 0..frame.rows {
+        std.sys.Stdio.write_out("${frame.row(i)}\n")?
+    }
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError, std.json.Bad, eddatui.SpecError } {
+    let registry = eddatui.spec_registry<Weather>()
+    if !registry.register("Advisories", advisory_list()) {
+        fail eddatui.SpecError { message: "Advisories name already in use" }
+    }
+    let spec = dashboard()?
+    if !registry.validate(spec).is_empty() {
+        fail eddatui.SpecError { message: "Invalid weather dashboard" }
+    }
+    let grid = terminal.new_grid(32, 7)
+    std.sys.Stdio.write_out("Morning\n")?
+    show(draw(registry, spec, morning()?, mut grid))?
+    std.sys.Stdio.write_out("\nEvening\n")?
+    show(draw(registry, spec, evening()?, mut grid))?
+}

@@ -27,15 +27,22 @@ pub fn render_spec<S: std.Storable>(
     spec: RenderSpec, data: std.json.Value, components: Map<str, SpecComponent<S>>,
     mut state: S, mut grid: terminal.Grid, request: SpecArea,
 ) -> u64 {
+    walk_spec(spec, data, components, Map.new<str, Builtin>(), mut state, mut grid, request)
+}
+
+priv fn walk_spec<S: std.Storable>(
+    spec: RenderSpec, data: std.json.Value, components: Map<str, SpecComponent<S>>,
+    builtins: Map<str, Builtin>, mut state: S, mut grid: terminal.Grid, request: SpecArea,
+) -> u64 {
     let area = clipped_area(request, SpecArea { width: grid.cols, height: grid.rows })
     let visits = 0u64
-    visit_element(spec, data, components, mut state, mut grid, area, spec.root, 0, mut visits)
+    visit_element(spec, data, components, builtins, mut state, mut grid, area, spec.root, 0, mut visits)
     visits
 }
 
 priv fn visit_element<S: std.Storable>(
     spec: RenderSpec, data: std.json.Value, components: Map<str, SpecComponent<S>>,
-    mut state: S, mut grid: terminal.Grid, area: SpecArea, id: str, depth: u64, mut visits: u64,
+    builtins: Map<str, Builtin>, mut state: S, mut grid: terminal.Grid, area: SpecArea, id: str, depth: u64, mut visits: u64,
 ) {
     if area.width == 0 || area.height == 0 { return }
     visits += 1
@@ -51,7 +58,9 @@ priv fn visit_element<S: std.Storable>(
         marker(mut grid, area, "[missing: ${clean_text(id, prop_limit(area))}]")
         return
     }
-    let .Some(component) = components.get_view(element.component) else {
+    let custom = components.get_view(element.component)
+    let standard = builtins.get_view(element.component)
+    if custom.is_none() && standard.is_none() {
         marker(mut grid, area, "[${clean_text(element.component, prop_limit(area))}: not available in terminal]")
         return
     }
@@ -60,14 +69,23 @@ priv fn visit_element<S: std.Storable>(
         return
     }
     let props = bind_props(element.props, data, area)
-    let paint = component.paint
-    paint(mut state, props, area, mut grid)
     let count = std.num.min(element.children.len(), VISIT_LIMIT - visits)
-    let boxes = layout_boxes(component, mut state, props, area, count)
+    let boxes = if custom is .Some(component) {
+        let paint = component.paint
+        paint(mut state, props, area, mut grid)
+        layout_boxes(component, mut state, props, area, count)
+    } else {
+        let .Some(builtin) = standard else { return }
+        let paint = builtin.paint
+        paint(props, area, mut grid)
+        let layout = builtin.layout
+        let rectangles = layout(props, area, count)
+        rectangles.slice(0, std.num.min(count, rectangles.len()))
+    }
     for i: u64 in 0..boxes.len() {
         if visits == VISIT_LIMIT { break }
         let child_area = clipped_area(boxes[i], area)
-        visit_element(spec, data, components, mut state, mut grid, child_area, element.children[i], depth + 1, mut visits)
+        visit_element(spec, data, components, builtins, mut state, mut grid, child_area, element.children[i], depth + 1, mut visits)
     }
 }
 

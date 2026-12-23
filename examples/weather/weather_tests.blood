@@ -1,0 +1,174 @@
+namespace weather
+
+test "custom_component CUSTOM-NAME@1 collisions preserve the registered and built-in renderers" {
+    let spec = eddatui.parse_spec(r#"{
+        "title":"Station","version":"1","root":"a","elements":{
+            "a":{"type":"Advisories","props":{"items":[{"message":"Fog"}]},"children":["b"]},
+            "b":{"type":"Text","props":{"children":"North"}}
+        }}"#)?
+    assert spec.validate(eddatui.base_catalogue()).len() == 1
+    let registry = eddatui.spec_registry<Weather>()
+    let custom = advisory_list()
+    assert registry.register("Advisories", custom)
+    assert registry.validate(spec).is_empty()
+    assert !registry.register("Text", custom)
+    assert !registry.register("Card", custom)
+    let leaf = eddatui.SpecComponent<Weather> { paint: paint_advisories, layout: no_children }
+    assert !registry.register("Advisories", leaf)
+    assert registry.register("advisories", leaf)
+    let grid = terminal.new_grid(32, 2)
+    let state = Weather {}
+    let area = eddatui.SpecArea { width: 32, height: 2 }
+    assert registry.render(spec, .Null, mut state, mut grid, area) == 2
+    let frame = eddatui.capture(grid, "")
+    assert frame.row(0) == "! Fog"
+    assert frame.row(1) == "North"
+}
+
+priv fn no_children(mut _state: Weather, _props: std.json.Value, _area: eddatui.SpecArea, _count: u64) -> Vec<eddatui.SpecArea> {
+    Vec.new<eddatui.SpecArea>()
+}
+
+test "custom_component CUSTOM-NAME@1 unregistered casing displays one safe marker without visiting children" {
+    let spec = eddatui.parse_spec(r#"{
+        "title":"Station","version":"1","root":"a","elements":{
+            "a":{"type":"ADVISORIES","children":["b"]},
+            "b":{"type":"Advisories","props":{"items":[{"message":"Fog"}]}}
+        }}"#)?
+    let registry = eddatui.spec_registry<Weather>()
+    assert registry.register("Advisories", advisory_list())
+    let grid = terminal.new_grid(48, 2)
+    let state = Weather {}
+    let area = eddatui.SpecArea { width: 48, height: 2 }
+    assert registry.render(spec, .Null, mut state, mut grid, area) == 1
+    assert eddatui.capture(grid, "").row(0) == "[ADVISORIES: not available in terminal]"
+    assert state.painted.is_null() && state.laid_out.is_null()
+    assert registry.validate(spec).len() == 1
+}
+
+test "custom_component CUSTOM-DATA@1 repeat two readings on the same graph and grid" {
+    let spec = dashboard()?
+    let initial = spec.encode()
+    let registry = eddatui.spec_registry<Weather>()
+    assert registry.register("Advisories", advisory_list())
+    assert registry.validate(spec).is_empty()
+    let grid = terminal.new_grid(32, 7)
+    let am = morning()?
+    let pm = evening()?
+    let first = draw(registry, spec, am, mut grid)
+    assert first.row(0) == "! High UV"
+    assert first.row(1) == "! Low tide at noon"
+    assert first.row(2) == "[info] Clear"
+    assert first.row(3) == "Air °C  19"
+    assert first.row(4) == "Station         Wind km/h"
+    assert first.row(5) == "Harbour         12"
+    assert first.row(6) == "Point           18"
+    let second = draw(registry, spec, pm, mut grid)
+    assert second.row(0) == "! Strong gusts"
+    assert second.row(1) == "! Heavy rain"
+    assert second.row(2) == "[warn] Storm"
+    assert second.row(3) == "Air °C  15"
+    assert second.row(4) == "Station         Wind km/h"
+    assert second.row(5) == "Harbour         45"
+    assert second.row(6) == "Point           53"
+    assert draw(registry, spec, am, mut grid) == first
+    assert draw(registry, spec, pm, mut grid) == second
+    assert spec.encode() == initial
+}
+
+test "custom_component CUSTOM-DATA@1 missing alerts replace the previous list and free one row" {
+    let spec = dashboard()?
+    let registry = eddatui.spec_registry<Weather>()
+    assert registry.register("Advisories", advisory_list())
+    let grid = terminal.new_grid(32, 7)
+    let first = draw(registry, spec, evening()?, mut grid)
+    assert first.row(1) == "! Heavy rain"
+    let partial = std.json.Value.parse(r#"{
+        "status":"warn","outlook":"Storm","temperature":15,
+        "wind":[["Harbour",45],["Point",53]]
+    }"#)?
+    let frame = draw(registry, spec, partial, mut grid)
+    assert frame.row(0) == "! —"
+    assert frame.row(1) == "[warn] Storm"
+    assert frame.row(2) == "Air °C  15"
+    assert frame.row(3) == "Station         Wind km/h"
+    assert frame.row(4) == "Harbour         45"
+    assert frame.row(5) == "Point           53"
+    assert frame.row(6) == ""
+}
+
+test "custom_component CUSTOM-AREA@1 distinguish empty advisories from unreadable entries" {
+    let spec = dashboard()?
+    let registry = eddatui.spec_registry<Weather>()
+    assert registry.register("Advisories", advisory_list())
+    let grid = terminal.new_grid(32, 5)
+    let empty = draw(registry, spec, std.json.Value.parse(r#"{"alerts":[]}"#)?, mut grid)
+    assert empty.row(0) == "No advisories"
+    assert empty.row(1) == "[—] —"
+    let wrong = draw(registry, spec, std.json.Value.parse(r#"{"alerts":{"message":"Fog"}}"#)?, mut grid)
+    assert wrong.row(0) == "! —"
+    assert wrong.row(1) == "[—] —"
+    let mixed = std.json.Value.parse(r#"{"alerts":[null,{"message":4},{"message":"Wind"}]}"#)?
+    let frame = draw(registry, spec, mixed, mut grid)
+    assert frame.row(0) == "! —"
+    assert frame.row(1) == "! —"
+    assert frame.row(2) == "! Wind"
+    assert frame.row(3) == "[—] —"
+}
+
+priv fn surrounded_grid() -> terminal.Grid {
+    let grid = terminal.new_grid(16, 6)
+    for y: u64 in 0..grid.rows {
+        let _ = terminal.put_str(mut grid, 0, y, "################", terminal.style_fg(terminal.ansi(1)))
+    }
+    grid
+}
+
+priv fn check_surroundings(before: eddatui.Frame, after: eddatui.Frame, area: eddatui.SpecArea) {
+    for y: u64 in 0..before.rows {
+        for x: u64 in 0..before.cols {
+            if x < area.x || x >= area.x + area.width || y < area.y || y >= area.y + area.height {
+                let i = y * before.cols + x
+                assert before.cells[i] == after.cells[i]
+            }
+        }
+    }
+}
+
+test "custom_component CUSTOM-AREA@1 clean both callback inputs and clip ordered children on resize" {
+    let spec = eddatui.parse_spec(r#"{
+        "title":"Station","version":"1","root":"a","elements":{
+            "a":{"type":"Advisories","props":{"items":{"$data":"alerts"},"meta":{"k\u0007ey":"A\u202eB"}},"children":["z","b"]},
+            "b":{"type":"Text","props":{"children":"Southside"}},
+            "z":{"type":"Text","props":{"children":"Northside"}}
+        }}"#)?
+    let data = std.json.Value.parse(r#"{"alerts":[{"me\u001bssage":"F\u200dog bank"}]}"#)?
+    let expected = std.json.Value.parse(r#"{"items":[{"message":"Fog bank"}],"meta":{"key":"AB"}}"#)?
+    let registry = eddatui.spec_registry<Weather>()
+    assert registry.register("Advisories", advisory_list())
+    let state = Weather {}
+    let large = eddatui.SpecArea { x: 3, y: 1, width: 9, height: 3 }
+    let grid = surrounded_grid()
+    let before = eddatui.capture(grid, "")
+    assert registry.render(spec, data, mut state, mut grid, large) == 3
+    assert state.painted == expected && state.laid_out == expected
+    let first = eddatui.capture(grid, "")
+    assert first.row(1) == "###! Fog ban####"
+    assert first.row(2) == "###Northside####"
+    assert first.row(3) == "###Southside####"
+    check_surroundings(before, first, large)
+    let small = eddatui.SpecArea { x: 1, y: 2, width: 5, height: 3 }
+    let resized = surrounded_grid()
+    assert registry.render(spec, data, mut state, mut resized, small) == 3
+    let second = eddatui.capture(resized, "")
+    assert second.row(2) == "#! Fog##########"
+    assert second.row(3) == "#North##########"
+    assert second.row(4) == "#South##########"
+    check_surroundings(before, second, small)
+    let short = eddatui.SpecArea { x: 1, y: 2, width: 5, height: 2 }
+    let clipped = surrounded_grid()
+    assert registry.render(spec, data, mut state, mut clipped, short) == 2
+    let third = eddatui.capture(clipped, "")
+    assert third.row(3) == "#North##########"
+    check_surroundings(before, third, short)
+}

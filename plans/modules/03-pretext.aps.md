@@ -37,7 +37,8 @@ Incremental measurement, line layout, exclusion zones, caching and a reproducibl
 - Verification mapping: plans/verification/TEXT-002.md
 - **Files:** `pkg/eddatui/{exclusion,layout,layout_tests,pretext}.blood`, [layout guide](../../docs/layout.md)
 - **Evidence:** Thirteen layout tests cover first-gap wrapping, exclusions, clipping, cached and fresh comparisons, read-only draws, wide glyph boundaries and overflow. Streaming cost remains with TEXT-003.
-- **Status:** In Progress
+- **Integration:** [PR #8](https://github.com/eddacraft/eddacraft-tui-blood/pull/8) at `897c4f3`.
+- **Status:** Complete
 
 ### TEXT-003: Replay a streaming dashboard workload
 

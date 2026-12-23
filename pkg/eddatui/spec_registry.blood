@@ -1,0 +1,42 @@
+namespace eddatui
+
+/// Application callbacks share state of type S. Built-ins are stateless.
+pub struct SpecRegistry<S> {
+    priv names: Set<str>,
+    priv components: Map<str, SpecComponent<S>>,
+    priv builtins: Map<str, Builtin>,
+}
+
+priv struct Builtin {
+    paint: fn(std.json.Value, SpecArea, mut terminal.Grid) -> (),
+    layout: fn(std.json.Value, SpecArea, u64) -> Vec<SpecArea>,
+}
+
+pub fn spec_registry<S: std.Storable>() -> SpecRegistry<S> {
+    let builtins = Map.new<str, Builtin>()
+    builtins.insert("Text", Builtin { paint: paint_text, layout: leaf_layout })
+    builtins.insert("StatusBadge", Builtin { paint: paint_status, layout: leaf_layout })
+    builtins.insert("MetricCard", Builtin { paint: paint_metric, layout: leaf_layout })
+    builtins.insert("Table", Builtin { paint: paint_table, layout: leaf_layout })
+    SpecRegistry<S> { names: base_catalogue(), components: Map.new<str, SpecComponent<S>>(), builtins }
+}
+
+/// A collision with any reserved or previously registered name leaves the first binding intact.
+pub fn SpecRegistry.register<S: std.Storable>(
+    mut registry: SpecRegistry<S>, name: str, component: SpecComponent<S>,
+) -> bool {
+    if !registry.names.insert(name.clone()) { return false }
+    registry.components.insert(name.clone(), component.clone())
+    true
+}
+
+pub fn SpecRegistry.validate<S: std.Storable>(registry: SpecRegistry<S>, spec: RenderSpec) -> Vec<SpecIssue> {
+    spec.validate(registry.names)
+}
+
+pub fn SpecRegistry.render<S: std.Storable>(
+    registry: SpecRegistry<S>, spec: RenderSpec, data: std.json.Value,
+    mut state: S, mut grid: terminal.Grid, area: SpecArea,
+) -> u64 {
+    walk_spec(spec, data, registry.components, registry.builtins, mut state, mut grid, area)
+}

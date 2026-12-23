@@ -37,7 +37,8 @@ Lifecycle, key routing, pointer input, background work, platform qualification, 
 - Verification mapping: plans/verification/TERM-002.md
 - **Files:** `pkg/eddatui/{screen,wake,event_tests}.blood`, `examples/event_probe/`, `tests/{event_probe,probe_build}.py`, [event guide](../../docs/events.md)
 - **Evidence:** Three Linux tests cover input, repeated draws, two bursts of 64 messages, timed idle, a private PTY and worker joins after observing blocked sends and receives. Real consoles remain unverified.
-- **Status:** In Progress
+- **Integration:** [PR #8](https://github.com/eddacraft/eddacraft-tui-blood/pull/8) at `897c4f3`.
+- **Status:** Complete
 
 ### TERM-003: Qualify the Windows wait and wake path
 
@@ -61,4 +62,7 @@ Lifecycle, key routing, pointer input, background work, platform qualification, 
 - **Expected Outcome:** Isolate the bounded encoder and incremental reply parser from terminal reads and writes. Validate tokens, scrub control and bidirectional formatting characters, preserve unrelated input and clear active status on exit. Unknown capability or timeout leaves ordinary text usable.
 - **Validation:** `blood test -k program_status` compares public wire fixtures, including fragmented replies, invalid tokens, control characters, byte limits, unknown totals and final clear. Confirm redirected output contains no protocol bytes.
 - **Dependencies:** TERM-001
-- **Status:** Ready
+- Verification mapping: plans/verification/TERM-005.md
+- **Files:** `pkg/eddatui/osc*.blood`, `pkg/eddatui/program_status*.blood`, [status guide](../../docs/program-status.md)
+- **Evidence:** Sixteen tests cover token and text boundaries, 511-byte frames, 1,024-byte replies, fragmented and unrelated input, timeout, redirection and final clear. No terminal or emulator support is inferred.
+- **Status:** In Progress

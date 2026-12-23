@@ -72,6 +72,11 @@ The graph probe adds Mermaid as an example dependency. Tests alone use
   or a set of names supplied by the application.
 - [Bind data and render components](docs/binding.md) with bounded traversal
   and sanitised display values.
+- [Register an application component](docs/components.md). The
+  [weather example](examples/weather/main.blood) renders the same dashboard
+  with morning and evening readings.
+- [Report program status](docs/program-status.md) by negotiating OSC 7501
+  with a caller-owned stream. The caller supplies the clock and routes input.
 - [Replay five Mermaid graphs](docs/flow.md) and inspect how conversion to
   terminal cells affects labels and edges. This is an experimental probe.
 
@@ -100,6 +105,8 @@ blood test -k package_smoke
 blood test -k shell_theme
 blood test -k spec_parse
 blood test -k spec_bounds
+blood test -k custom_component
+blood test -k program_status
 blood test -k graph_probe
 blood test -k terminal_session
 blood test -k prepared_text

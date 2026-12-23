@@ -1,0 +1,246 @@
+namespace eddatui
+
+test "program_status OSC-WIRE@1 query and scoped clear" {
+    assert osc_query() == "\x1b]7501;?\x1b\\"
+    let .Some(job) = osc_target(.Some("anvil"), .Some("ship-report")) else { fail NotFound {} }
+    assert osc_clear(job) == "\x1b]7501;state=clear:app=anvil:id=ship-report\x1b\\"
+    let .Some(bare) = osc_target(.None, .None) else { fail NotFound {} }
+    assert osc_clear(bare) == "\x1b]7501;state=clear\x1b\\"
+}
+
+test "program_status OSC-LIMIT@1 both app and id must be tokens" {
+    let full = "Aa-z.0/_Aa-z.0/_Aa-z.0/_Aa-z.0/_Aa-z.0/_Aa-z.0/_Aa-z.0/_Aa-z.0/_"
+    assert full.len() == 64
+    assert osc_target(.Some("x"), .Some(full.clone())) is .Some(_)
+    for bad in ["", "${full}x", "a\x1b", "a:b", "é"] {
+        assert osc_target(.Some(bad.clone()), .None) is .None
+        assert osc_target(.None, .Some(bad.clone())) is .None
+    }
+}
+
+test "program_status OSC-WIRE@1 advertised states, kinds and progress" {
+    let .Some(job) = osc_target(.Some("a"), .Some("b")) else { fail NotFound {} }
+    let caps = OscCapabilities {
+        idle: true, working: true, blocked: true, done: true, error: true,
+        permission: true, question: true, auth: true,
+    }
+    assert osc_status(caps, job, .Idle, "", "") == .Some("\x1b]7501;state=idle:app=a:id=b\x1b\\")
+    assert osc_status(caps, job, .Working { progress: .None }, "", "") ==
+        .Some("\x1b]7501;state=working:app=a:id=b\x1b\\")
+    assert osc_status(caps, job, .Working { progress: .Some(0) }, "", "") ==
+        .Some("\x1b]7501;state=working:progress=0:app=a:id=b\x1b\\")
+    assert osc_status(caps, job, .Blocked { kind: .Permission, progress: .Some(23) }, "", "") ==
+        .Some("\x1b]7501;state=blocked:kind=permission:progress=23:app=a:id=b\x1b\\")
+    assert osc_status(caps, job, .Blocked { kind: .Question, progress: .None }, "", "") ==
+        .Some("\x1b]7501;state=blocked:kind=question:app=a:id=b\x1b\\")
+    assert osc_status(caps, job, .Blocked { kind: .Auth, progress: .None }, "", "") ==
+        .Some("\x1b]7501;state=blocked:kind=auth:app=a:id=b\x1b\\")
+    assert osc_status(caps, job, .Done { progress: .Some(255) }, "", "") ==
+        .Some("\x1b]7501;state=done:progress=100:app=a:id=b\x1b\\")
+    assert osc_status(caps, job, .Error, "", "") == .Some("\x1b]7501;state=error:app=a:id=b\x1b\\")
+    assert osc_status(caps, job, .Clear, "drop", "drop") == .Some("\x1b]7501;state=clear:app=a:id=b\x1b\\")
+}
+
+test "program_status OSC-WIRE@1 unadvertised states and kinds" {
+    let .Some(job) = osc_target(.None, .Some("42")) else { fail NotFound {} }
+    let caps = OscCapabilities {}
+    let blocked = OscState.Blocked { kind: .Permission, progress: .Some(7) }
+    assert osc_status(caps, job, .Idle, "", "") is .None
+    assert osc_status(caps, job, .Working { progress: .None }, "", "") is .None
+    assert osc_status(caps, job, blocked, "", "") is .None
+    caps.working = true
+    assert osc_status(caps, job, blocked, "", "") ==
+        .Some("\x1b]7501;state=working:progress=7:id=42\x1b\\")
+    caps.blocked = true
+    for kind in [OscKind.Permission, OscKind.Question, OscKind.Auth, OscKind.Unspecified] {
+        assert osc_status(caps, job, .Blocked { kind, progress: .None }, "", "") ==
+            .Some("\x1b]7501;state=blocked:id=42\x1b\\")
+    }
+    assert osc_status(caps, job, .Done { progress: .Some(90) }, "drop", "") ==
+        .Some("\x1b]7501;state=clear:id=42\x1b\\")
+    assert osc_status(caps, job, .Error, "", "drop") == .Some("\x1b]7501;state=clear:id=42\x1b\\")
+}
+
+test "program_status OSC-LIMIT@1 strip controls before padded Base64" {
+    let .Some(job) = osc_target(.None, .None) else { fail NotFound {} }
+    let caps = OscCapabilities { working: true }
+    let work = OscState.Working { progress: .None }
+    let controls = "\x00\x07\x1b\x1f\x7f\u{80}\u{9f}\u{061c}\u{200d}\u{200e}\u{202e}\u{2066}\u{2069}\u{feff}\u{e007f}"
+    assert osc_status(caps, job, work, "${controls}f", "f${controls}o") ==
+        .Some("\x1b]7501;state=working:title=Zg==:msg=Zm8=\x1b\\")
+    assert osc_status(caps, job, work, controls, "foo") == .Some("\x1b]7501;state=working:msg=Zm9v\x1b\\")
+}
+
+test "program_status OSC-LIMIT@1 128 byte fields and 511 byte frame reserve ST" {
+    let .Some(bare) = osc_target(.None, .None) else { fail NotFound {} }
+    let caps = OscCapabilities { working: true, blocked: true, permission: true }
+    let title = "${std.text.repeat("a", 126)}éZ"
+    let msg = "${std.text.repeat("b", 127)}éZ"
+    let t64 = "${std.text.repeat("YWFh", 42)}w6k="
+    let m64 = "${std.text.repeat("YmJi", 42)}Yg=="
+    assert osc_status(caps, bare, .Working { progress: .None }, title, msg) ==
+        .Some("\x1b]7501;state=working:title=$t64:msg=$m64\x1b\\")
+
+    let app = std.text.repeat("a", 64)
+    let id = std.text.repeat("b", 63)
+    let .Some(job) = osc_target(.Some(app.clone()), .Some(id.clone())) else { fail NotFound {} }
+    let blocked = OscState.Blocked { kind: .Permission, progress: .Some(100) }
+    let header = "\x1b]7501;state=blocked:kind=permission:progress=100:app=$app:id=$id:title=$t64:msg="
+    let .Some(frame) = osc_status(caps, job, blocked, title, msg) else { fail NotFound {} }
+    assert frame.len() == 511 && frame == "$header${std.text.repeat("YmJi", 35)}\x1b\\"
+    let split = "${std.text.repeat("b", 104)}éZ"
+    assert osc_status(caps, job, blocked, title, split) == .Some("$header${std.text.repeat("YmJi", 34)}YmI=\x1b\\")
+}
+
+test "program_status OSC-REPLY@2 ST and BEL across every two-chunk split" {
+    let known = OscCapabilities { working: true, done: true, error: true }
+    for end in ["\x1b\\", "\x07"] {
+        let reply = "\x1b]7501;?:states=working,done,error,paused$end"
+        let all = osc_scanner()
+        assert all.feed(reply) == .Matched { caps: known }
+        for at: u64 in 1..reply.len() {
+            let parser = osc_scanner()
+            assert parser.feed(reply[..at]) == .NeedMore
+            assert parser.feed(reply[at..]) == .Matched { caps: known }
+        }
+    }
+    let kinds = osc_scanner()
+    assert kinds.feed(b"\x1b]7501;?:kinds=auth,permission,question,new:states=idle,blocked,working:more=1\x07") ==
+        .Matched { caps: OscCapabilities {
+            idle: true, working: true, blocked: true, question: true, auth: true, permission: true,
+        } }
+}
+
+test "program_status OSC-REPLY@2 malformed lists, controls and missing working" {
+    for body in [
+        "states=done,error", "kinds=working", "states=", "states=,working",
+        "states=working,", "states=working,,error", "states=working,done ",
+        "states=working:kinds=auth,,question", "states=working:kinds=auth!",
+        "states=working:", "states=working:oops", "states=working:bad key=1",
+        "states=working:other=", "states=working:other=\x01", "states=working:other=é",
+        "states=working:other=\x7f", "states=working:other=\x1bX",
+    ] {
+        let parser = osc_scanner()
+        assert parser.feed("\x1b]7501;?:$body\x07") == .Invalid
+    }
+    let trailing = osc_scanner()
+    assert trailing.feed("\x1b]7501;?:states=working\x07!") == .Invalid
+}
+
+test "program_status OSC-REPLY@2 count introducer and terminator in 1024 bytes" {
+    let head = "\x1b]7501;?:states=working,"
+    let body = "$head${std.text.repeat("x", 1022 - head.len())}"
+    let exact = osc_scanner()
+    assert exact.feed("$body\x1b") == .NeedMore
+    assert exact.feed("\\") == .Matched { caps: OscCapabilities { working: true } }
+    let longer = osc_scanner()
+    assert longer.feed("${body}x\x1b") == .NeedMore
+    assert longer.feed("\\") == .Invalid
+}
+
+test "program_status OSC-IO@2 caller opts in, reports and clears once on exit" {
+    let .Some(job) = osc_target(.Some("a"), .Some("run")) else { fail NotFound {} }
+    let out = ""
+    let keys = std.bytes.Bytes.new()
+    let session = program_status(job, true, true, 100, mut out)
+    let work = OscState.Working { progress: .Some(12) }
+    session.report(work, "", "", mut out)
+    assert out == "\x1b]7501;?\x1b\\"
+    session.receive(10, b"\x1b]7501;?:states=working\x07", mut keys)
+    session.report(work, "", "", mut out)
+    session.finish(mut keys, mut out)
+    session.receive(12, b"\x1b]7501;?:states=working\x07", mut keys)
+    session.report(work, "", "", mut out)
+    session.finish(mut keys, mut out)
+    assert out == "\x1b]7501;?\x1b\\\x1b]7501;state=working:progress=12:app=a:id=run\x1b\\\x1b]7501;state=clear:app=a:id=run\x1b\\"
+}
+
+test "program_status OSC-IO@2 preserve keys, prefix mismatches and trailing bytes" {
+    let .Some(job) = osc_target(.None, .None) else { fail NotFound {} }
+    let out = ""
+    let keys = std.bytes.Bytes.new()
+    let session = program_status(job, true, true, 100, mut out)
+    session.receive(1, b"a\x1b]75", mut keys)
+    session.receive(2, b"00;?\x07b\x1b[A\x1b\x1b", mut keys)
+    session.receive(3, b"]7501;?:states=working\x1b", mut keys)
+    session.receive(4, b"\\c\xff", mut keys)
+    session.receive(5, b"d", mut keys)
+    assert std.slice.eq(keys, b"a\x1b]7500;?\x07b\x1b[A\x1bc\xffd")
+    session.report(.Working { progress: .None }, "", "", mut out)
+    assert out == "\x1b]7501;?\x1b\\\x1b]7501;state=working\x1b\\"
+}
+
+test "program_status OSC-IO@2 OSC-REPLY@2 timeout, partial exit and late replies preserve ordinary text" {
+    let .Some(job) = osc_target(.Some("build"), .None) else { fail NotFound {} }
+    for exit in [true, false] {
+        let out = ""
+        let keys = std.bytes.Bytes.new()
+        let session = program_status(job, true, true, 100, mut out)
+        session.receive(99, b"a\x1b]7501;?:states=working\x1b", mut keys)
+        assert keys.to_str()? == "a"
+        if exit { session.finish(mut keys, mut out) }
+        else { session.receive(100, b"", mut keys) }
+        assert keys.to_str()? == "a\x1b]7501;?:states=working\x1b"
+        session.receive(101, b"\\b\x1b]7501;?:states=working\x07", mut keys)
+        assert keys.to_str()? == "a\x1b]7501;?:states=working\x1b\\b\x1b]7501;?:states=working\x07"
+        session.report(.Working { progress: .None }, "", "", mut out)
+        out.push("building\n")
+        session.finish(mut keys, mut out)
+        assert out == "\x1b]7501;?\x1b\\building\n"
+    }
+}
+
+test "program_status OSC-IO@2 disabled or redirected streams remain plain" {
+    let .Some(job) = osc_target(.None, .None) else { fail NotFound {} }
+    for enabled in [true, false] {
+        let out = "ordinary\n"
+        let keys = std.bytes.Bytes.new()
+        let session = program_status(job, enabled, !enabled, 100, mut out)
+        session.receive(50, b"\x1b]7501;?:states=working\x07", mut keys)
+        session.report(.Working { progress: .Some(0) }, "", "", mut out)
+        session.report(.Clear, "", "", mut out)
+        session.finish(mut keys, mut out)
+        assert out == "ordinary\n"
+        assert keys.to_str()? == "\x1b]7501;?:states=working\x07"
+    }
+}
+
+test "program_status OSC-IO@2 no duplicate exit clear after explicit or fallback clear" {
+    let .Some(job) = osc_target(.None, .None) else { fail NotFound {} }
+    for state in [OscState.Clear, OscState.Done { progress: .None }, OscState.Error] {
+        let out = ""
+        let keys = std.bytes.Bytes.new()
+        let session = program_status(job, true, true, 100, mut out)
+        session.receive(20, b"\x1b]7501;?:states=working\x07", mut keys)
+        session.report(.Working { progress: .None }, "", "", mut out)
+        session.report(state, "", "", mut out)
+        session.finish(mut keys, mut out)
+        assert out == "\x1b]7501;?\x1b\\\x1b]7501;state=working\x1b\\\x1b]7501;state=clear\x1b\\"
+    }
+}
+
+test "program_status OSC-IO@2 unrecognized reply leaves text usable and input intact" {
+    let .Some(job) = osc_target(.None, .None) else { fail NotFound {} }
+    let out = ""
+    let keys = std.bytes.Bytes.new()
+    let session = program_status(job, true, true, 100, mut out)
+    let unknown = "x\x1b]7501;?:states=paused\x07y"
+    session.receive(1, unknown, mut keys)
+    out.push("still running\n")
+    session.report(.Working { progress: .None }, "", "", mut out)
+    session.finish(mut keys, mut out)
+    assert keys.to_str()? == unknown
+    assert out == "\x1b]7501;?\x1b\\still running\n"
+}
+
+test "program_status OSC-IO@2 overlapping introducer after incomplete reply" {
+    let .Some(job) = osc_target(.None, .None) else { fail NotFound {} }
+    let out = ""
+    let keys = std.bytes.Bytes.new()
+    let session = program_status(job, true, true, 100, mut out)
+    session.receive(1, b"\x1b]7501;?:states=work\x1b", mut keys)
+    session.receive(2, b"]7501;?:states=working\x07!", mut keys)
+    session.report(.Working { progress: .None }, "", "", mut out)
+    assert keys.to_str()? == "\x1b]7501;?:states=work!"
+    assert out == "\x1b]7501;?\x1b\\\x1b]7501;state=working\x1b\\"
+}

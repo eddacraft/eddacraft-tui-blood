@@ -46,7 +46,10 @@ The public [JSON fixtures](https://github.com/eddacraft/eddacraft-tui/tree/694ef
 - **Expected Outcome:** A separate example registers a synthetic weather advisory list, lays out its children and renders a dashboard from changing readings. Bind a status, metric, table rows and the custom list from the same data object. Demonstrate an external renderer with no library source edits. Document how names resolve, how collisions fail and how unknown components degrade when validation is bypassed.
 - **Validation:** `blood test -k custom_component` renders the same spec with two data sets and a missing path. Check changed values, safe fallback, sanitised props and identical results on repeated draw.
 - **Dependencies:** SPEC-002, BASE-004
-- **Status:** Ready
+- Verification mapping: plans/verification/SPEC-003.md
+- **Files:** `pkg/eddatui/spec_{registry,component,walk}.blood`, `examples/weather/`, [component guide](../../docs/components.md)
+- **Evidence:** Six application tests cover registration, collisions, unknown types, changing and missing readings, safe callbacks and resize. The frozen 32 × 7 display shows both readings. Four initial built-ins share the bounded walker. The complete set remains with SPEC-004.
+- **Status:** In Progress
 
 ### SPEC-004: Render the base catalogue at each breakpoint
 

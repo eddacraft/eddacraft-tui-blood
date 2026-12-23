@@ -1,0 +1,149 @@
+namespace eddatui
+
+/// A validated app/id pair shared by updates and their matching clear.
+pub struct OscTarget {
+    priv suffix: str,
+}
+
+priv fn osc_token(text: str) -> bool {
+    if text.is_empty() || text.len() > 64 { return false }
+    for i: u64 in 0..text.len() {
+        let b = text.byte(i)
+        if !std.text.is_ascii_alnum(b) && b != '.' && b != '_' && b != '/' && b != '-' { return false }
+    }
+    true
+}
+
+/// Omit either token with .None. A present token must be 1–64 ASCII bytes.
+pub fn osc_target(app: Option<str>, id: Option<str>) -> Option<OscTarget> {
+    let suffix = ""
+    if app is .Some(name) {
+        if !osc_token(name) { return .None }
+        suffix.push(":app=$name")
+    }
+    if id is .Some(key) {
+        if !osc_token(key) { return .None }
+        suffix.push(":id=$key")
+    }
+    .Some(OscTarget { suffix })
+}
+
+pub fn osc_query() -> str { "\x1b]7501;?\x1b\\" }
+
+pub fn osc_clear(target: OscTarget) -> str {
+    "\x1b]7501;state=clear${target.suffix}\x1b\\"
+}
+
+@derive(Copy, Eq)
+pub struct OscCapabilities {
+    pub idle: bool = false,
+    pub working: bool = false,
+    pub blocked: bool = false,
+    pub done: bool = false,
+    pub error: bool = false,
+    pub permission: bool = false,
+    pub question: bool = false,
+    pub auth: bool = false,
+}
+
+@derive(Copy)
+pub enum OscKind { Unspecified, Permission, Question, Auth }
+
+@derive(Copy)
+pub enum OscState {
+    Idle,
+    Working { progress: Option<u8> },
+    Blocked { kind: OscKind, progress: Option<u8> },
+    Done { progress: Option<u8> },
+    Error,
+    Clear,
+}
+
+priv fn osc_progress(mut out: str, progress: Option<u8>) {
+    if progress is .Some(percent) { out.push(":progress=${std.num.min(percent, 100u8)}") }
+}
+
+priv fn osc_supported(caps: OscCapabilities, state: OscState) -> Option<OscState> {
+    match state {
+        .Idle => if !caps.idle { return .None },
+        .Working { .. } => if !caps.working { return .None },
+        .Blocked { progress, .. } => {
+            if !caps.blocked {
+                if caps.working { return .Some(.Working { progress }) }
+                return .None
+            }
+        },
+        .Done { .. } => if !caps.done { return .Some(.Clear) },
+        .Error => if !caps.error { return .Some(.Clear) },
+        .Clear => {},
+    }
+    .Some(state)
+}
+
+/// Encode one update. Empty title or message omits the respective field.
+pub fn osc_status(
+    caps: OscCapabilities, target: OscTarget, state: OscState, title: str, message: str,
+) -> Option<str> {
+    .Some(osc_encode(caps, target, osc_supported(caps, state)?, title, message))
+}
+
+priv fn osc_encode(
+    caps: OscCapabilities, target: OscTarget, state: OscState, title: str, message: str,
+) -> str {
+    let out = "\x1b]7501;state="
+    match state {
+        .Idle => out.push("idle"),
+        .Working { progress } => {
+            out.push("working")
+            osc_progress(mut out, progress)
+        },
+        .Blocked { kind, progress } => {
+            out.push("blocked")
+            match kind {
+                .Permission => if caps.permission { out.push(":kind=permission") },
+                .Question => if caps.question { out.push(":kind=question") },
+                .Auth => if caps.auth { out.push(":kind=auth") },
+                .Unspecified => {},
+            }
+            osc_progress(mut out, progress)
+        },
+        .Done { progress } => {
+            out.push("done")
+            osc_progress(mut out, progress)
+        },
+        .Error => out.push("error"),
+        .Clear => return osc_clear(target),
+    }
+    out.push(target.suffix)
+    osc_text(mut out, ":title=", title)
+    osc_text(mut out, ":msg=", message)
+    out.push("\x1b\\")
+    out
+}
+
+// Additional invisible formatting scalars in the pinned OSC 7501 profile.
+priv fn osc_forbidden(c: u32) -> bool {
+    terminal.is_term_hazard(c) || c == 0xad || c == 0x34f || (c >= 0x600 && c <= 0x605)
+        || c == 0x6dd || c == 0x70f || c == 0x890 || c == 0x891 || c == 0x8e2
+        || c == 0x180e || (c >= 0x200b && c <= 0x200d) || (c >= 0x2060 && c <= 0x2064)
+        || (c >= 0x206a && c <= 0x206f) || c == 0xfeff || (c >= 0xfff9 && c <= 0xfffb)
+        || c == 0x110bd || c == 0x110cd || (c >= 0x13430 && c <= 0x1343f)
+        || (c >= 0x1bca0 && c <= 0x1bca3) || (c >= 0x1d173 && c <= 0x1d17a)
+        || (c >= 0xe0000 && c <= 0xe007f)
+}
+
+priv fn osc_text(mut out: str, prefix: str, text: str) {
+    // Reserve ST and fit complete four-byte Base64 groups before copying.
+    let available = 511u64.saturating_sub(out.len() + prefix.len() + 2)
+    let limit = std.num.min(128u64, (available / 4) * 3)
+    let clean = ""
+    for (at, c) in text.char_indices() {
+        if osc_forbidden(c) { continue }
+        if clean.len() + std.text.scalar_len(text.byte(at)) > limit { break }
+        clean.push_char(c)
+        if clean.len() == limit { break }
+    }
+    if clean.is_empty() { return }
+    out.push(prefix)
+    std.enc.push_base64(mut out, clean, clean.len(), std.enc.Base64.Standard)
+}

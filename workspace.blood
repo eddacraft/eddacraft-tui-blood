@@ -6,6 +6,7 @@ Workspace {
         "examples/status",
         "examples/session_probe",
         "examples/graph_probe",
-        "examples/event_probe"
+        "examples/event_probe",
+        "examples/weather"
     ]
 }
