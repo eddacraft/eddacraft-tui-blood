@@ -47,4 +47,7 @@ Large text, text-mode image fallback and a separate evaluation of outbound graph
 - **Validation:** `blood test -k image_transport` compares outbound sequences with fixtures. Repeat display, cover, resize and exit on each claimed terminal. A failed transport must fall back without corrupting the next frame.
 - **Dependencies:** MEDIA-002, KIT-001
 - **Decision:** The [Linux checkerboard probe](../../docs/image-probe.md) supports an opt-in Kitty graphics experiment on direct WezTerm with per-image cleanup. Require live recovery from interrupted writes before any support claim. Retain the cell fallback everywhere else.
-- **Status:** Ready
+- Verification mapping: plans/verification/MEDIA-003.md
+- **Files:** pkg/eddatui/image_transport*.blood, examples/image_probe, tests/observe_images.py, docs/{transport,image-display}.md
+- **Evidence:** Test the Kitty route with image_transport. The [display observer](../../docs/image-display.md) compares placements, resize and recovery with clean fallback after interrupted query and replacement on direct Linux WezTerm.
+- **Status:** In Progress

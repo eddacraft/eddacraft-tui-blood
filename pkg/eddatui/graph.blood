@@ -1,0 +1,69 @@
+namespace eddatui
+
+/// A laid-out Mermaid flowchart. Persistent identity comes from node keys.
+pub struct Graph {
+    priv scene: mermaid.Scene,
+    priv camera: GraphCamera = GraphCamera {},
+    priv auto_fit: bool = true,
+    priv selected_node: Option<u64> = .None,
+    priv offsets: Vec<mermaid.Pt>,
+    priv drag: Option<GraphDrag> = .None,
+    priv view: GraphView = GraphView {},
+}
+
+@derive(Copy)
+priv struct GraphMeasure {}
+
+impl mermaid.TextMeasure for GraphMeasure {
+    fn measure_line(_m: Self, text: str, _font: mermaid.FontSpec) -> mermaid.TextBox {
+        mermaid.TextBox { w: text.str_width().to_f32() * 8.0, h: 16.0 }
+    }
+
+    fn measure_wrap(m: Self, text: str, font: mermaid.FontSpec, _max_w: f32) -> mermaid.TextBox {
+        m.measure_line(text, font)
+    }
+}
+
+// Insert breaks in the decoded node label. Neither quoting nor node keys change.
+priv fn graph_wrap(mut node: mermaid.FlowNode) {
+    let out = ""
+    let width = 0u64
+    let start = 0u64
+    while start < node.label.len {
+        let end = node.label.cluster_at(start).end
+        let cluster = node.label[start..end]
+        let cells = cluster.str_width()
+        if cluster == "\n" { width = 0 }
+        else if width + cells > 17 {
+            out.push("\n")
+            width = 0
+        }
+        out.push(cluster)
+        if cluster != "\n" { width += cells }
+        start = end
+    }
+    node.label = move out
+}
+
+pub fn Graph.new(source: str) -> Graph fails { mermaid.Error } {
+    let style = mermaid.Style.dark()
+    style.limits = mermaid.Limits { max_nodes: 12 }
+    let diagram = mermaid.parse_with_limits(source, style.limits)?
+    style.auto_turn = false
+    style.node_pad_y = 16.0
+    let chart = match move diagram { .Flowchart(chart) => chart }
+    let count = chart.nodes.len()
+    let limit = style.limits.max_nodes.to_u64()
+    if count > limit {
+        fail mermaid.Error.LimitExceeded { kind: .Nodes, limit, line: 1, col: 1 }
+    }
+    for i: u64 in 0..count { chart.nodes.update_at(mermaid.NodeId.of(i), graph_wrap) }
+    style.rank_spacing = if count > 4 { 160.0 } else { 48.0 }
+    let scene = mermaid.layout_with(mermaid.Diagram.Flowchart(move chart), style, GraphMeasure {})?
+    Graph { scene, offsets: Vec.filled(count, mermaid.Pt {}) }
+}
+
+priv fn graph_rect(graph: Graph, node: mermaid.LayoutNode) -> mermaid.Rect {
+    let offset = graph.offsets[node.id.index()]
+    mermaid.Rect.new(node.rect.x + offset.x, node.rect.y + offset.y, node.rect.w, node.rect.h)
+}

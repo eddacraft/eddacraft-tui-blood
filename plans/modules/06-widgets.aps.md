@@ -2,7 +2,7 @@
 
 | ID | Priority | Status |
 | --- | --- | --- |
-| KIT | medium | Ready |
+| KIT | medium | Complete |
 
 **Last reviewed:** 2026-12-23
 
@@ -37,7 +37,8 @@ Forms, data navigation, overlays, notifications and animated feedback.
 - Verification mapping: plans/verification/KIT-002.md
 - **Files:** pkg/eddatui/editor*.blood, docs/editor.md
 - **Evidence:** Run editor_context for byte preservation, guarded ranges, paging, wide cursors and typed failure with identical retry bytes. [Save callbacks](../../docs/editor.md) delegate storage to the caller.
-- **Status:** In Progress
+- **Integration:** [PR #15](https://github.com/eddacraft/eddacraft-tui-blood/pull/15) at `38fdd15`.
+- **Status:** Complete
 
 ### KIT-003: Navigate tables, trees and live logs
 
@@ -60,7 +61,8 @@ Forms, data navigation, overlays, notifications and animated feedback.
 - Verification mapping: plans/verification/KIT-004.md
 - **Files:** pkg/eddatui/{toast*,overlay}.blood, docs/toasts.md
 - **Evidence:** Run toast_stack and form_focus for measured wrapping, six anchors, dismissal and a modal above [notifications](../../docs/toasts.md).
-- **Status:** In Progress
+- **Integration:** [PR #15](https://github.com/eddacraft/eddacraft-tui-blood/pull/15) at `38fdd15`.
+- **Status:** Complete
 
 ### KIT-005: Animate progress without extra state updates
 

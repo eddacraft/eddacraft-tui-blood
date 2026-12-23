@@ -1,0 +1,92 @@
+namespace image_probe
+
+// Pipe fixture for a private emulator observer. The observer owns the TTY,
+// mode restoration, response deadline, physical resize and frame boundaries.
+priv fn fixture_pixels() -> Vec<terminal.Color> {
+    let pixels = Vec.with_capacity<terminal.Color>(40 * 44)
+    for y: u64 in 0..44 {
+        for x: u64 in 0..40 {
+            pixels.push(if (x / 10 + y / 11) % 2 == 0 {
+                terminal.rgb(255, 0, 0)
+            } else { terminal.rgb(0, 255, 0) })
+        }
+    }
+    pixels
+}
+
+priv fn send(mut session: eddatui.ImageSession, wire: str, limit: u64)
+    needs { std.sys.Stdio } fails { std.sys.IoError } {
+    assert !wire.is_empty()
+    let n = std.num.min(limit, wire.len())
+    std.sys.Stdio.write_out(wire[0..n])?
+    std.sys.Stdio.write_out("\n")?
+    assert session.delivered(n == wire.len()) == (n == wire.len())
+}
+
+priv const REFERENCE: str = "\x1b[3;4H|[ok]|\x1b[4;4H|cell|\x1b[5;5Hnext"
+
+priv fn fallback(mut session: eddatui.ImageSession)
+    needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let keys = std.bytes.Bytes.new()
+    let grid = terminal.new_grid(80, 24)
+    let pixels = fixture_pixels()
+    let frame = session.frame(mut grid, terminal.rect(4, 2, 4, 2), 40, 44, pixels, [])
+    assert frame.route == .Cells && !frame.wire.is_empty()
+    std.sys.Stdio.write_out(frame.wire)?
+    assert session.delivered(true)
+    // Substitute a recognisable text label for the fallback half blocks.
+    std.sys.Stdio.write_out("$REFERENCE\n")?
+    assert session.close(mut keys).wire.is_empty()
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed } {
+    let mode = std.sys.Env.var("EDDATUI_IMAGE_PROBE") ?? ""
+    if mode == "reference" {
+        std.sys.Stdio.write_out("$REFERENCE\n")?
+        return
+    }
+    if mode != "direct" && mode != "query-failure" && mode != "placement-failure" { return }
+    let opts = eddatui.ImageOptions { enabled: true, tty: true, kind: .WezTerm, mux: .None }
+    let session = eddatui.image_session(opts, 1)
+    let query = session.query()
+    if mode == "query-failure" {
+        send(mut session, query, 12)?
+        fallback(mut session)?
+        return
+    }
+    send(mut session, query, query.len())?
+    let buf = std.bytes.Bytes.new()
+    let n = std.sys.Stdio.read_in(mut buf)?
+    assert n > 0 && n <= 2048
+    let keys = std.bytes.Bytes.new()
+    assert session.receive(0, buf.to_str()?, mut keys)
+    let grid = terminal.new_grid(80, 24)
+    let area = terminal.rect(4, 2, 4, 2)
+    let pixels = fixture_pixels()
+    let first = session.frame(mut grid, area, 40, 44, pixels, [])
+    assert first.route == .Graphics
+    send(mut session, first.wire, first.wire.len())?
+    let resized = terminal.new_grid(96, 32)
+    let dest = terminal.rect(8, 5, 4, 2)
+    if mode == "placement-failure" {
+        let replace = session.frame(mut resized, dest, 40, 44, pixels, [])
+        send(mut session, replace.wire, 128)?
+        fallback(mut session)?
+        return
+    }
+
+    let cover = session.frame(mut grid, area, 40, 44, pixels, [area])
+    assert cover.route == .Cells
+    let overlay = "${cover.wire}\x1b[3;5HXXXX\x1b[4;5HXXXX"
+    send(mut session, overlay, overlay.len())?
+    terminal.clear(mut grid)
+    let again = session.frame(mut grid, area, 40, 44, pixels, [])
+    assert again.route == .Graphics
+    let repaint = "\x1b[3;5H    \x1b[4;5H    ${again.wire}"
+    send(mut session, repaint, repaint.len())?
+    let moved = session.frame(mut resized, dest, 40, 44, pixels, [])
+    send(mut session, moved.wire, moved.wire.len())?
+    let exit = session.close(mut keys)
+    send(mut session, exit.wire, exit.wire.len())?
+}

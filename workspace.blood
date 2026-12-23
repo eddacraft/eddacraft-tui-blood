@@ -11,6 +11,8 @@ Workspace {
         "examples/stream",
         "examples/runner_probe",
         "examples/windows_probe",
-        "examples/widgets"
+        "examples/widgets",
+        "examples/graph",
+        "examples/image_probe"
     ]
 }

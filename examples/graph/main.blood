@@ -1,0 +1,75 @@
+namespace graph
+
+priv struct Viewer {
+    priv diagram: eddatui.Graph,
+    priv quit: bool = false,
+}
+
+priv fn editing(_state: Viewer) -> bool { false }
+
+priv fn update(mut state: Viewer, move event: eddatui.ScreenEvent) {
+    if event is .Key { action } {
+        if action == .Quit || action == .Back { state.quit = true }
+        else { state.diagram.key(action) }
+    }
+    if event is .Pointer { mouse } { state.diagram.pointer(mouse) }
+}
+
+priv fn draw(mut viewer: Viewer, mut grid: terminal.Grid) {
+    let cols = grid.cols
+    let rows = grid.rows
+    if rows == 0 || cols == 0 { return }
+    let pane = terminal.rect(0, 0, cols, rows - 1)
+    viewer.diagram.draw(mut grid, pane, eddatui.Theme {})
+    let selected = viewer.diagram.selected() ?? "-"
+    let help = "[$selected] Tab select   Enter read   arrows pan   +/- zoom   f fit   q quit"
+    let _ = terminal.put_str_clipped(mut grid, 0, rows - 1, cols, help, terminal.style_fg(.Default))
+}
+
+priv fn run(mut app: eddatui.Screen<Viewer>, mut host: terminal.Host) -> bool
+    needs { terminal.HostSys, std.os.Libc, std.os.ExitCleanup, std.sys.Env } {
+    let size = host.size()
+    let caps = terminal.caps_for_env(std.sys.Env.var("TERM") ?? "",
+        std.sys.Env.var("COLORTERM") ?? "", .None, .None, std.sys.Env.var("NO_COLOR").is_some())
+    let screen = terminal.Screen.from_caps(caps, .Dark, size.ws_col, size.ws_row)
+    let buf: [u8; 1024] = [0; 1024]
+    let revision = 0u64
+    loop {
+        draw(mut app.state, mut screen.grid)
+        let written = screen.present(revision)
+        if !host.show(mut screen, written) { return false }
+        let n = host.read(screen.wait_deadline(0), mut buf)
+        if n < 0 { return false }
+        screen.keys_from_host(host)
+        loop {
+            let event = screen.read_event(buf[0..n.to_u64()])
+            if event is .None { break }
+            app.input(event, screen.rx.view_of())
+            if app.state.quit { return true }
+        }
+        revision += 1
+    }
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Stdio }
+    fails { std.sys.IoError, mermaid.Error, std.os.Errno } {
+    let diagram = eddatui.Graph.new("flowchart TD\nA --> B\nA --> C\nB --> D\nC --> D")?
+    let app = eddatui.Screen.new(Viewer { diagram }, editing, update)
+    provide { terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {
+        let result = eddatui.graph_session(mut app, run)
+        match result {
+            .Plain => {
+                let grid = terminal.new_grid(80, 24)
+                app.state.diagram.draw(mut grid, terminal.rect(0, 0, 80, 24), eddatui.Theme {})
+                let frame = eddatui.capture(grid, "")
+                for i: u64 in 0..frame.rows { std.sys.Stdio.write_out("${frame.row(i)}\n")? }
+            },
+            .Failed { code } => fail std.os.Errno { code },
+            .Closed { ok, code } => {
+                if code != 0 { fail std.os.Errno { code } }
+                if !ok { fail std.os.Errno { code: std.os.EIO } }
+                if app.state.diagram.selected() is .Some(key) { std.sys.Stdio.write_out("Selected $key\n")? }
+            },
+        }
+    }
+}

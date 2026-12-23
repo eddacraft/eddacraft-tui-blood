@@ -1,0 +1,273 @@
+namespace eddatui
+
+priv fn graph_rows(grid: terminal.Grid) -> str {
+    let frame = capture(grid, "")
+    let rows = ""
+    for i: u64 in 0..frame.rows { rows.push("|${frame.row(i)}\n") }
+    rows
+}
+
+test "graph_interaction GRAPH-DRAW@1 diamond preserves routes, node labels and theme" {
+    let graph = Graph.new("flowchart TD\nA --> B\nA --> C\nB --> D\nC --> D")?
+    let grid = terminal.new_grid(80, 24)
+    let theme = Theme { fg: terminal.ansi(5), info: terminal.ansi(1) }
+    graph.draw(mut grid, terminal.rect(0, 0, 80, 24), theme)
+    provide { std.sys.Host } {
+        let saved = std.sys.Fs.read_text("tests/fixtures/graph/diamond.frame")?
+        assert saved.ends_with(graph_rows(grid))
+    }
+    assert terminal.cell_style(grid, 10, 2).fg == theme.fg
+    assert terminal.cell_style(grid, 7, 7).fg == theme.info
+}
+
+priv fn graph_fixture(name: str) -> str {
+    if name == "cycle" { return "flowchart TD\nA --> B --> C --> A" }
+    if name == "components" { return "flowchart LR\nA --> B\nC --> D" }
+    if name == "nested" {
+        return "flowchart TD\nsubgraph Outer\nsubgraph Inner\nA --> B\nend\nB --> C\nend"
+    }
+    if name == "wrapped" {
+        return "flowchart TD\nA[release/界é👩‍💻/components/graph/versions/2026/12/23/very-long-unbroken-identifier/界é👩‍💻] --> B"
+    }
+    let source = "flowchart TD\n"
+    let keys: Vec<str> = ["A", "B", "C", "D", "E", "F"]
+    if name == "enclosed" { source.push("subgraph Outer\nsubgraph Inner\n") }
+    for key in keys {
+        if name == "enclosed" && key == "D" { source.push("end\n") }
+        source.push("$key[$key/release/界éxyz👩‍💻/deploy/界é👩‍💻]\n")
+    }
+    if name == "enclosed" { source.push("end\n") }
+    source.push("A --> B\nA --> C\nB --> D\nC --> E\nD --> F\nE --> F")
+    source
+}
+
+test "graph_interaction GRAPH-DRAW@1 compare every cell of the other probe cases and both dense canvases" {
+    let names: Vec<str> = ["cycle", "components", "nested", "wrapped", "branches", "enclosed"]
+    provide { std.sys.Host } {
+        for name in names {
+            let graph = Graph.new(graph_fixture(name))?
+            let dense = name == "branches" || name == "enclosed"
+            let grid = if dense { terminal.new_grid(64, 56) } else { terminal.new_grid(80, 24) }
+            let theme = Theme { muted: terminal.ansi(4) }
+            let area = terminal.rect(0, 0, grid.cols, grid.rows)
+            graph.draw(mut grid, area, theme)
+            let saved = std.sys.Fs.read_text("tests/fixtures/graph/${name}.frame")?
+            assert saved.ends_with(graph_rows(grid))
+            if name == "nested" {
+                assert terminal.cell_style(grid, 3, 1).fg == theme.muted
+                assert terminal.cell_style(grid, 7, 3).fg == theme.muted
+            }
+        }
+    }
+}
+
+test "graph_interaction GRAPH-DRAW@1 translated clip preserves both outside partners and skips half a cluster" {
+    let graph = Graph.new(graph_fixture("wrapped"))?
+    let grid = terminal.new_grid(90, 32)
+    let style = terminal.style_fg(terminal.ansi(2))
+    let pane = terminal.rect(4, 3, 80, 24)
+    // Line one begins at (9,5). Its wide clusters start at x=17 and x=20.
+    let _ = terminal.put_str(mut grid, 17, 4, "界ab界", style)
+    terminal.push_clip(mut grid, terminal.rect(18, 4, 4, 2))
+    graph.draw(mut grid, pane, Theme {})
+    terminal.pop_clip(mut grid)
+    for x: u64 in 17..22 {
+        if x == 17 || x == 21 {
+            assert terminal.cell_text(grid, x, 4) == "界"
+            assert terminal.cell_style(grid, x, 4) == style
+            assert terminal.cell_width(grid, x + 1, 4) == 0
+        }
+    }
+    assert terminal.cell_text(grid, 19, 4) == "-"
+    assert terminal.cell_text(grid, 18, 5) == " "
+    assert terminal.cell_text(grid, 19, 5) == "é"
+    assert terminal.cell_text(grid, 20, 5) == "👩‍💻"
+    assert terminal.cell_width(grid, 21, 5) == 0
+    let other = terminal.new_grid(90, 32)
+    terminal.push_clip(mut other, terminal.rect(17, 5, 4, 1))
+    graph.draw(mut other, pane, Theme {})
+    terminal.pop_clip(mut other)
+    assert terminal.cell_text(other, 17, 5) == "界"
+    assert terminal.cell_text(other, 19, 5) == "é"
+    assert terminal.cell_text(other, 20, 5) == " "
+    let before = capture(grid, "")
+    graph.draw(mut grid, terminal.rect(18, 4, 1, 1), Theme {})
+    graph.draw(mut grid, terminal.rect(17, 4, 0, 1), Theme {})
+    graph.draw(mut grid, terminal.rect(17, 4, 2, 0), Theme {})
+    assert capture(grid, "") == before
+}
+
+test "graph_interaction GRAPH-CAMERA@2 initial fit, bounded zoom, pan, refit and resize" {
+    let graph = Graph.new(graph_fixture("branches"))?
+    let grid = terminal.new_grid(80, 56)
+    let pane = terminal.rect(3, 2, 24, 14)
+    graph.draw(mut grid, pane, Theme {})
+    let fit = GraphCamera { scale: 0.25 }
+    assert graph.camera() == fit
+    // C begins at (27,15.25). At 1/4 the corner is (7,4), plus pane origin.
+    assert terminal.cell_text(grid, 10, 6) == "+"
+    let first = capture(grid, "")
+    graph.draw(mut grid, pane, Theme {})
+    assert graph.camera() == fit && capture(grid, "") == first
+    graph.zoom(false)
+    graph.zoom(false)
+    graph.draw(mut grid, pane, Theme {})
+    assert graph.camera() == GraphCamera { scale: 0.125 }
+    assert terminal.cell_text(grid, 3, 4) == "+"
+    graph.pan(5, 3)
+    graph.draw(mut grid, pane, Theme {})
+    assert graph.camera() == GraphCamera { scale: 0.125, x: 5, y: 3 }
+    assert terminal.cell_text(grid, 8, 7) == "+"
+    for i: u64 in 0..5 { graph.zoom(true) }
+    graph.draw(mut grid, pane, Theme {})
+    assert graph.camera() == GraphCamera { scale: 2.0, x: 5, y: 3 }
+    assert terminal.cell_text(grid, 8, 7) == " "
+    graph.pan(-30, -3)
+    graph.draw(mut grid, pane, Theme {})
+    assert graph.camera() == GraphCamera { scale: 2.0, x: -25 }
+    assert terminal.cell_text(grid, 8, 5) == "+"
+    graph.fit()
+    graph.draw(mut grid, pane, Theme {})
+    assert graph.camera() == fit && capture(grid, "") == first
+    graph.draw(mut grid, terminal.rect(0, 0, 64, 56), Theme {})
+    assert graph.camera() == GraphCamera {}
+    assert terminal.cell_text(grid, 29, 16) == "C"
+}
+
+test "graph_interaction GRAPH-CAMERA@2 read before first draw wins over fit and keeps ID across resize" {
+    let graph = Graph.new(graph_fixture("branches"))?
+    let pane = terminal.rect(3, 2, 24, 8)
+    let grid = terminal.new_grid(80, 24)
+    assert graph.zoom_to_read("C", pane)
+    // C centre (37,17) maps to pane-local (12,4).
+    let read = GraphCamera { x: -25, y: -13 }
+    for i: u64 in 0..3 {
+        graph.draw(mut grid, pane, Theme {})
+        assert graph.camera() == read && graph.selected() == .Some("C")
+        assert capture(grid, "").row(5).contains("C/release/界éxyz")
+        assert capture(grid, "").row(6).contains("👩‍💻/deploy/界é👩‍💻")
+        assert terminal.cell_text(grid, 7, 5) == "C"
+    }
+    graph.fit()
+    graph.draw(mut grid, pane, Theme {})
+    assert graph.camera().scale == 0.125 && graph.selected() == .Some("C")
+    assert graph.zoom_to_read("C", pane)
+    graph.draw(mut grid, pane, Theme {})
+    assert graph.camera() == read && terminal.cell_text(grid, 7, 5) == "C"
+    graph.draw(mut grid, terminal.rect(4, 1, 60, 20), Theme {})
+    assert graph.camera() == read && graph.selected() == .Some("C")
+    assert terminal.cell_text(grid, 8, 4) == "C"
+    assert !graph.zoom_to_read("absent", pane)
+    assert graph.camera() == read && graph.selected() == .Some("C")
+}
+
+priv fn graph_mouse(mut graph: Graph, kind: u8, x: u32, y: u32) {
+    graph.pointer(.Mouse { kind, col: x, row: y, button: 0, mods: 0 })
+}
+
+// Start on A. Both Tab and an independently positioned press must select B.
+priv fn graph_pick_b(mut graph: Graph, mut grid: terminal.Grid, pane: ui.tokens.Area, x: u32, y: u32) {
+    let theme = Theme { accent: terminal.ansi(3) }
+    graph.draw(mut grid, pane, theme)
+    assert graph.selected() == .Some("A")
+    assert graph.hit(x, y) == .Some("B")
+    graph.key(.Next)
+    graph.draw(mut grid, pane, theme)
+    assert graph.selected() == .Some("B")
+    assert terminal.cell_style(grid, x.to_u64(), y.to_u64()).fg == theme.accent
+    let keyboard = capture(grid, "")
+    graph.key(.Previous)
+    graph.draw(mut grid, pane, theme)
+    assert graph.selected() == .Some("A")
+    assert terminal.cell_style(grid, x.to_u64(), y.to_u64()).fg != theme.accent
+    graph_mouse(mut graph, terminal.MOUSE_PRESS, x, y)
+    graph_mouse(mut graph, terminal.MOUSE_RELEASE, x, y)
+    graph.draw(mut grid, pane, theme)
+    assert graph.selected() == .Some("B") && keyboard == capture(grid, "")
+    graph.key(.Previous)
+}
+
+test "graph_interaction GRAPH-HIT@1 selection and hit at known cells after resize, pan, zoom and read" {
+    let graph = Graph.new(graph_fixture("branches"))?
+    let grid = terminal.new_grid(80, 56)
+    let pane = terminal.rect(2, 1, 24, 14)
+    graph.key(.Next)
+    graph_pick_b(mut graph, mut grid, pane, 3, 5)
+    pane = terminal.rect(2, 1, 64, 54)
+    graph_pick_b(mut graph, mut grid, pane, 7, 17)
+    graph.pan(4, -1)
+    graph_pick_b(mut graph, mut grid, pane, 11, 16)
+    graph.zoom(false)
+    graph_pick_b(mut graph, mut grid, pane, 7, 8)
+    graph.key(.Next)
+    graph.key(.Select)
+    graph.key(.Previous)
+    graph_pick_b(mut graph, mut grid, pane, 26, 27)
+    terminal.push_clip(mut grid, terminal.rect(27, 25, 4, 4))
+    graph.draw(mut grid, pane, Theme {})
+    assert graph.hit(26, 27).is_none() && graph.hit(27, 27) == .Some("B")
+    graph_mouse(mut graph, terminal.MOUSE_PRESS, 26, 27)
+    assert graph.selected() == .Some("A")
+    terminal.pop_clip(mut grid)
+    graph.draw(mut grid, terminal.rect(0, 0, 0, 0), Theme {})
+    assert graph.hit(27, 27).is_none()
+}
+
+test "graph_interaction GRAPH-HIT@1 node drag moves both ports, background drag pans, outside release ends drag" {
+    let graph = Graph.new(graph_fixture("branches"))?
+    let grid = terminal.new_grid(80, 56)
+    let pane = terminal.rect(0, 0, 64, 56)
+    graph.draw(mut grid, pane, Theme {})
+    graph_mouse(mut graph, terminal.MOUSE_PRESS, 5, 16)
+    graph_mouse(mut graph, terminal.MOUSE_DRAG, 7, 24)
+    graph_mouse(mut graph, terminal.MOUSE_RELEASE, 76, 24)
+    graph_mouse(mut graph, terminal.MOUSE_DRAG, 8, 22)
+    graph.draw(mut grid, pane, Theme {})
+    assert graph.camera() == GraphCamera {} && graph.selected() == .Some("B")
+    assert graph.hit(5, 16).is_none() && graph.hit(7, 24) == .Some("B")
+    assert terminal.cell_text(grid, 7, 24) == "B"
+    assert terminal.cell_text(grid, 16, 23) == "v"
+    assert terminal.cell_text(grid, 15, 27) == "/"
+    assert terminal.cell_text(grid, 14, 28) == "/"
+    assert terminal.cell_text(grid, 13, 29) == "v"
+    graph.key(.Previous)
+    graph_pick_b(mut graph, mut grid, pane, 7, 24)
+    graph_mouse(mut graph, terminal.MOUSE_PRESS, 56, 20)
+    graph_mouse(mut graph, terminal.MOUSE_DRAG, 54, 21)
+    graph_mouse(mut graph, terminal.MOUSE_RELEASE, 77, 0)
+    graph_mouse(mut graph, terminal.MOUSE_DRAG, 51, 24)
+    graph.draw(mut grid, pane, Theme {})
+    assert graph.camera() == GraphCamera { x: -2, y: 1 }
+    graph_pick_b(mut graph, mut grid, pane, 5, 25)
+    assert graph.zoom_to_read("B", terminal.rect(0, 0, 24, 8))
+    graph.draw(mut grid, terminal.rect(0, 0, 24, 8), Theme {})
+    assert graph.camera() == GraphCamera { x: -3, y: -21 }
+    assert terminal.cell_text(grid, 4, 3) == "B"
+}
+
+test "graph_interaction GRAPH-CAMERA@2 keyboard pan and zoom, fit retains a dragged negative origin" {
+    let graph = Graph.new(graph_fixture("branches"))?
+    let grid = terminal.new_grid(80, 56)
+    let pane = terminal.rect(0, 0, 80, 56)
+    graph.draw(mut grid, pane, Theme {})
+    graph.key(.Right)
+    graph.key(.Down)
+    graph.key(.Character { code: '-' })
+    graph.draw(mut grid, pane, Theme {})
+    assert graph.camera() == GraphCamera { x: 1, y: 1, scale: 0.5 }
+    assert graph.hit(2, 9) == .Some("B")
+    graph.key(.Left)
+    graph.key(.Up)
+    graph.key(.Character { code: '+' })
+    graph.draw(mut grid, pane, Theme {})
+    assert graph.camera() == GraphCamera {}
+    graph_mouse(mut graph, terminal.MOUSE_PRESS, 10, 16)
+    graph_mouse(mut graph, terminal.MOUSE_DRAG, 0, 16)
+    graph_mouse(mut graph, terminal.MOUSE_RELEASE, 0, 16)
+    graph.key(.Character { code: 'f' })
+    graph.draw(mut grid, pane, Theme {})
+    assert graph.camera() == GraphCamera { x: 7 }
+    assert graph.hit(0, 15) == .Some("B")
+    assert terminal.cell_text(grid, 0, 15) == "+"
+    assert terminal.cell_text(grid, 2, 16) == "B"
+}

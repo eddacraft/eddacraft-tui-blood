@@ -38,14 +38,14 @@ class Terminal(unittest.TestCase):
 
     def start(self, case):
         self.case = case
-        self.mouse = case == "mouse"
+        self.mouse = case in ("mouse", "graph_reentry", "graph_interrupt")
         self.wire = bytearray()
         self.master, self.slave = os.openpty()
         self.addCleanup(os.close, self.master)
         self.addCleanup(os.close, self.slave)
         os.set_blocking(self.master, False)
         self.descriptors = [self.slave]
-        env = {"TERM": "dumb" if case == "dumb" else "xterm-256color",
+        env = {"TERM": "dumb" if case in ("dumb", "graph_plain") else "xterm-256color",
                "EDDATUI_CASE": case}
         if case == "rollback":
             ro = os.open(os.ttyname(self.slave), os.O_RDONLY | os.O_NOCTTY)
@@ -116,7 +116,8 @@ class Terminal(unittest.TestCase):
         self.assertFalse(select.select([self.master], [], [], 0)[0], "extra wire bytes")
         self.assertEqual(self.state(), self.saved)
         print(f"{self.case} exit={status} restored=yes wire={bytes(self.wire)!r}")
-        print(f"TERM-{obligation}@1 {self.case}")
+        prefix = "GRAPH" if self.case.startswith("graph_") else "TERM"
+        print(f"{prefix}-{obligation}@1 {self.case}")
 
     def owner(self, case):
         self.start(case)
@@ -132,6 +133,39 @@ class Terminal(unittest.TestCase):
 
     def test_mouse(self):
         self.owner("mouse")
+
+    def test_graph_reentry(self):
+        self.start("graph_reentry")
+        self.active()
+        self.key()
+        self.expect(teardown(True))
+        self.expect(b"closed\n", self.child.stderr.fileno())
+        self.assertEqual(self.state(), self.saved)
+        # A line for the caller between sessions, with canonical echo.
+        os.write(self.master, b"y\n")
+        self.expect(b"y\r\n")
+        self.active()
+        self.key()
+        self.finish("MOUSE")
+
+    def test_graph_interrupt(self):
+        self.start("graph_interrupt")
+        self.active()
+        self.child.send_signal(signal.SIGINT)
+        self.finish("MOUSE", -signal.SIGINT)
+
+    def test_graph_plain(self):
+        self.start("graph_plain")
+        self.finish("MOUSE", plain=True)
+
+    def test_graph_refused(self):
+        self.start("graph_refused")
+        self.active()
+        self.key()
+        self.expect(b"outer")
+        self.raw()
+        self.key()
+        self.finish("MOUSE")
 
     def test_rollback(self):
         self.start("rollback")
