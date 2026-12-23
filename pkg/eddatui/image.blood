@@ -1,0 +1,71 @@
+namespace eddatui
+
+/// Caller-supplied fallback reason. Disabled means graphics protocols are off.
+/// No variant negotiates a protocol or opens a terminal.
+@derive(Copy, Eq)
+pub enum ImageTarget { Redirected, NoReply, Disabled, Unavailable, UnknownMux, Unverified }
+
+@derive(Copy, Eq)
+pub enum ImageRoute { Invalid, Text, HalfBlocks }
+
+pub const MAX_IMAGE_SIDE: u64 = 256;
+pub const MAX_IMAGE_PIXELS: u64 = 16384;
+
+priv fn valid_image_size(width: u64, height: u64) -> bool {
+    if width == 0 || height == 0 || width > MAX_IMAGE_SIDE || height > MAX_IMAGE_SIDE { return false }
+    width * height <= MAX_IMAGE_PIXELS
+}
+
+/// Generate row-major RGB pixels. An empty result signals an invalid size.
+pub fn checkerboard(width: u64, height: u64) -> Vec<terminal.Color> {
+    if !valid_image_size(width, height) { return Vec.new<terminal.Color>() }
+    let pixels = Vec.with_capacity<terminal.Color>(width * height)
+    for y: u64 in 0..height {
+        for x: u64 in 0..width {
+            let value: u8 = if (x + y) % 2 == 0 { 255 } else { 0 }
+            pixels.push(terminal.rgb(value, value, value))
+        }
+    }
+    pixels
+}
+
+/// Replace the visible pane with the top-left crop of a row-major image.
+/// A short buffer or invalid dimensions leave the grid unchanged.
+/// A redirected or monochrome destination gets a plain text marker.
+pub fn render_image(
+    mut grid: terminal.Grid, area: ui.tokens.Area, width: u64, height: u64,
+    pixels: [terminal.Color], target: ImageTarget, depth: ColourDepth,
+) -> ImageRoute {
+    if !valid_image_size(width, height) || pixels.len < width * height { return .Invalid }
+    let plain = match target {
+        .Redirected => true,
+        .NoReply | .Disabled | .Unavailable | .UnknownMux | .Unverified => depth == .Mono,
+    }
+    let visible = area.intersect(terminal.clip_rect(grid))
+    for y: u64 in visible.y.to_u64()..visible.bottom() {
+        let span = intact_span(grid, terminal.rect(visible.x.to_u64(), y, visible.w.to_u64(), 1))
+        if span.is_empty() { continue }
+        terminal.clear_rect(mut grid, span, terminal.style_fg(.Default))
+        if plain {
+            let label = "[image]"
+            let from = span.x.to_u64() - area.x.to_u64()
+            if y == area.y.to_u64() && from < label.len() {
+                let _ = terminal.put_str_range(mut grid, span.x.to_u64(), y, span.w.to_u64(),
+                    label, from, label.len(), terminal.style_fg(.Default))
+            }
+            continue
+        }
+        let top = 2 * (y - area.y.to_u64())
+        let end = std.num.min<u64>(span.right(), area.x.to_u64() + width)
+        if top >= height || span.x.to_u64() >= end { continue }
+        for x: u64 in span.x.to_u64()..end {
+            let index = top * width + (x - area.x.to_u64())
+            let fg = adapt_colour(pixels[index], depth)
+            let bg: terminal.Color = if top + 1 < height {
+                adapt_colour(pixels[index + width], depth)
+            } else { .Default }
+            terminal.put_grapheme(mut grid, x, y, "▀", terminal.style_fg_bg(fg, bg))
+        }
+    }
+    if plain { .Text } else { .HalfBlocks }
+}

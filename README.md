@@ -61,6 +61,9 @@ The graph probe adds Mermaid as an example dependency. Tests alone use
 
 ## Build a screen
 
+- [Draw a banner](docs/banner.md) with aligned block letters or a
+  plain heading. [Render RGB pixels](docs/images.md) as half blocks
+  and see the [emulator results](docs/image-probe.md).
 - [Open a terminal session](docs/session.md), handle plain output and
   restore the caller’s terminal. [Windows uses plain output](docs/windows.md)
   with the pinned toolkit.

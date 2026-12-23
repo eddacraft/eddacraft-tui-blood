@@ -2,7 +2,7 @@
 
 | ID | Priority | Status |
 | --- | --- | --- |
-| TERM | high | Ready |
+| TERM | high | Complete |
 
 **Last reviewed:** 2026-12-23
 
@@ -49,7 +49,8 @@ Lifecycle, key routing, pointer input, background work, platform qualification, 
 - Verification mapping: plans/verification/TERM-003.md
 - **Files:** pkg/eddatui/{session,windows_tests}.blood, examples/windows_probe, tests/windows_probe.py, docs/windows.md
 - **Evidence:** See [the pinned wait trace and probe](../../docs/windows.md), windows_fallback and six private PTY cases. Windows x86-64 and arm64 remain untested on native consoles.
-- **Status:** In Progress
+- **Integration:** [PR #11](https://github.com/eddacraft/eddacraft-tui-blood/pull/11) at `9628475`.
+- **Status:** Complete
 
 ### TERM-004: Offer an optional CLI runner
 

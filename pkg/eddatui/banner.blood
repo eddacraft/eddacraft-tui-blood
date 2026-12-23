@@ -1,0 +1,108 @@
+namespace eddatui
+
+/// A 3 × 5 cell glyph, or 6 × 10 with both dimensions doubled.
+@derive(Copy, Eq)
+pub enum BannerSize { Small, Large }
+
+@derive(Copy, Eq)
+pub struct Banner {
+    pub size: BannerSize = .Small,
+    pub align: ui.tokens.TextAlign = .Start,
+    pub accent: bool = true,
+}
+
+// Each hex digit describes one row, top first. Bits 4, 2, 1 paint from left to right.
+priv fn banner_glyph(c: u8) -> u64 {
+    let upper = if c >= 'a' && c <= 'z' { c - 32 } else { c }
+    match upper {
+        'A' => 0x25755, 'B' => 0x65656, 'C' => 0x34443, 'D' => 0x65556,
+        'E' => 0x74647, 'F' => 0x74644, 'G' => 0x34553, 'H' => 0x55755,
+        'I' => 0x72227, 'J' => 0x11152, 'K' => 0x55655, 'L' => 0x44447,
+        'M' => 0x57755, 'N' => 0x57555, 'O' => 0x25552, 'P' => 0x65644,
+        'Q' => 0x25573, 'R' => 0x65655, 'S' => 0x34216, 'T' => 0x72222,
+        'U' => 0x55557, 'V' => 0x55552, 'W' => 0x55775, 'X' => 0x55255,
+        'Y' => 0x55222, 'Z' => 0x71247,
+        '0' => 0x75557, '1' => 0x26227, '2' => 0x71647, '3' => 0x71317,
+        '4' => 0x55711, '5' => 0x74717, '6' => 0x64757, '7' => 0x71122,
+        '8' => 0x75757, '9' => 0x75713,
+        _ => 0,
+    }
+}
+
+priv fn banner_supported(bytes: [u8]) -> bool {
+    for i: u64 in 0..bytes.len {
+        if bytes[i] != ' ' && banner_glyph(bytes[i]) == 0 { return false }
+    }
+    true
+}
+
+priv fn banner_plain(text: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(text.len())
+    terminal.push_sanitized(mut out, text, false)
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+priv fn banner_offset(align: ui.tokens.TextAlign, available: u64, width: u64) -> u64 {
+    if width >= available { return 0 }
+    match align {
+        .Start => 0,
+        .Center => (available - width) / 2,
+        .End => available - width,
+    }
+}
+
+priv fn paint_banner_row(
+    mut grid: terminal.Grid, bytes: [u8], left: u64, row_y: u64, y: u64, scale: u64, style: terminal.Style,
+) {
+    for i: u64 in 0..bytes.len {
+        let row = banner_glyph(bytes[i]) >> ((4 - y / scale) * 4)
+        for x: u64 in 0..(3 * scale) {
+            if (row & (4u64 >> (x / scale))) != 0 {
+                terminal.put_grapheme(mut grid, left + 4 * scale * i + x, row_y, "█", style)
+            }
+        }
+    }
+}
+
+/// Repaint a single heading. Use block letters for ASCII letters, digits and spaces
+/// when they fit. Otherwise draw one clipped line of plain text at the top.
+pub fn render_banner(
+    mut grid: terminal.Grid, area: ui.tokens.Area, text: str, theme: Theme,
+    options: Banner = Banner {}, depth: ColourDepth = .TrueColor,
+) {
+    let bounds = pane_bounds(grid, area)
+    if bounds.is_empty() { return }
+    let ink = if options.accent {
+        terminal.style_full(theme.accent, .Default, terminal.ATTR_BOLD)
+    } else { terminal.style_fg(theme.fg) }
+    let style = adapt_style(ink, depth)
+    let scale = if options.size == .Large { 2u64 } else { 1u64 }
+    let bytes: [u8] = text
+    let available = bounds.w.to_u64()
+    // A run of n letters needs (4n - 1) pixels. Bound n before multiplying.
+    let capacity = (available / scale + 1) / 4
+    let blocks = bytes.len != 0 && bytes.len <= capacity && bounds.h.to_u64() >= 5 * scale
+        && banner_supported(bytes)
+    let plain = if blocks { "" } else { banner_plain(text) }
+    let width = if blocks {
+        (4 * bytes.len - 1) * scale
+    } else { ui.tokens.str_width_with(plain, grid.width_method) }
+    let height = if blocks { 5 * scale } else { 1u64 }
+    let left = bounds.x.to_u64() + banner_offset(options.align, available, width)
+    for y: u64 in 0..bounds.h.to_u64() {
+        let row_y = bounds.y.to_u64() + y
+        let span = terminal.rect(bounds.x.to_u64(), row_y, bounds.w.to_u64(), 1)
+        // A grid write erases both cells of a wide glyph, even across a clip.
+        let safe = intact_span(grid, span)
+        if safe.is_empty() { continue }
+        terminal.clear_rect(mut grid, safe, terminal.style_fg(.Default))
+        if y >= height { continue }
+        terminal.push_clip(mut grid, safe)
+        if blocks {
+            paint_banner_row(mut grid, bytes, left, row_y, y, scale, style)
+        } else {
+            let _ = terminal.put_str_clipped(mut grid, left, row_y, available, plain, style)
+        }
+        terminal.pop_clip(mut grid)
+    }
+}

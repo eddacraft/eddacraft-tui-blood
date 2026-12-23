@@ -34,7 +34,8 @@ Layout feasibility, cell rasterisation, hit testing, viewport state and large gr
 - **Expected Outcome:** Render themed nodes, groups and routed edges into a clipped canvas. Support keyboard selection, click, drag, pan, zoom, fit and zoom-to-read after layout. Confine mouse capture to the graph session.
 - **Validation:** `blood test -k graph_interaction` replays identical keyboard and pointer selections after resize, pan, zoom and node movement. Check first-frame fit, small viewports and mouse release on exit.
 - **Dependencies:** FLOW-001, QUAL-001
-- **Status:** Draft
+- **Decision:** [QUAL-001](../../docs/feasibility.md) demonstrated bounded wrapping and a translated camera. Keep the clipping regression and both dense fixtures in the graph checks.
+- **Status:** Ready
 
 ### FLOW-003: Restore context across graph changes
 

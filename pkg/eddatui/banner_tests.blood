@@ -1,0 +1,214 @@
+namespace eddatui
+
+test "banner_cells BANNER-ALIGN@1 exact fit draws the H strokes, gap and title colour" {
+    let theme = Theme { accent: terminal.rgb(17, 38, 59) }
+    let grid = terminal.new_grid(7, 5)
+    render_banner(mut grid, terminal.rect(0, 0, 7, 5), "HH", theme)
+    let frame = capture(grid, "")
+    let title = terminal.style_full(theme.accent, .Default, terminal.ATTR_BOLD)
+    for y: u64 in 0..5 {
+        assert frame.row(y) == if y == 2 { "███ ███" } else { "█ █ █ █" }
+        assert frame.cells[y * 7].style == title
+        assert frame.cells[y * 7 + 6].style == title
+    }
+}
+
+priv fn check_banner_alignment(size: BannerSize, align: ui.tokens.TextAlign, cols: u64, padding: str) {
+    let large = size == .Large
+    let rows = if large { 10u64 } else { 5u64 }
+    let grid = terminal.new_grid(cols, rows)
+    let theme = Theme { fg: terminal.rgb(101, 82, 63) }
+    render_banner(mut grid, terminal.rect(0, 0, cols, rows), "Hi", theme,
+        Banner { size, align, accent: false })
+    let frame = capture(grid, "")
+    for y: u64 in 0..rows {
+        let line = if large { y / 2 } else { y }
+        let expected = if line == 0 || line == 4 {
+            if large { "██  ██  ██████" } else { "█ █ ███" }
+        } else if line == 2 {
+            if large { "██████    ██" } else { "███  █" }
+        } else {
+            if large { "██  ██    ██" } else { "█ █  █" }
+        }
+        assert frame.row(y) == "$padding$expected"
+    }
+    let ordinary = terminal.style_fg(theme.fg)
+    assert frame.cells[padding.len()].style == ordinary
+    assert frame.cells[padding.len() + (if large { 13u64 } else { 6u64 })].style == ordinary
+}
+
+test "banner_cells BANNER-ALIGN@1 both sizes align at exact, odd and even widths" {
+    for size in [BannerSize.Small, BannerSize.Large] {
+        let fit = if size == .Small { 7u64 } else { 14u64 }
+        check_banner_alignment(size, .Start, fit, "")
+        check_banner_alignment(size, .Center, fit, "")
+        check_banner_alignment(size, .End, fit, "")
+        check_banner_alignment(size, .Start, fit + 3, "")
+        check_banner_alignment(size, .Center, fit + 3, " ")
+        check_banner_alignment(size, .End, fit + 3, "   ")
+        check_banner_alignment(size, .Start, fit + 4, "")
+        check_banner_alignment(size, .Center, fit + 4, "  ")
+        check_banner_alignment(size, .End, fit + 4, "    ")
+    }
+}
+
+test "banner_cells BANNER-ALIGN@1 letters share capitals, digits paint and spaces stay blank" {
+    let text = "ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789"
+    let cols = text.len() * 4 - 1
+    let grid = terminal.new_grid(cols, 5)
+    let area = terminal.rect(0, 0, cols, 5)
+    render_banner(mut grid, area, text, Theme {})
+    let frame = capture(grid, "")
+    for i: u64 in 0..text.len() {
+        let painted = false
+        for y: u64 in 0..5 {
+            for x: u64 in 0..3 {
+                if frame.cells[y * cols + i * 4 + x].text == "█" { painted = true }
+            }
+        }
+        assert painted == (i != 26)
+    }
+    terminal.clear(mut grid)
+    render_banner(mut grid, area, "abcdefghijklmnopqrstuvwxyz 0123456789", Theme {})
+    assert capture(grid, "") == frame
+}
+
+priv fn banner_sentinels(cols: u64, rows: u64) -> terminal.Grid {
+    let grid = terminal.new_grid(cols, rows)
+    terminal.fill_rect(mut grid, terminal.rect(0, 0, cols, rows), std.text.Char(35),
+        terminal.style_fg(terminal.ansi(3)))
+    grid
+}
+
+test "banner_cells BANNER-CLIP@1 empty and off-grid areas preserve the grid" {
+    let grid = banner_sentinels(9, 7)
+    let before = capture(grid, "")
+    render_banner(mut grid, terminal.rect(1, 1, 0, 5), "H", Theme {})
+    assert capture(grid, "") == before
+    render_banner(mut grid, terminal.rect(1, 1, 7, 0), "H", Theme {})
+    assert capture(grid, "") == before
+    render_banner(mut grid, terminal.rect(9, 7, 3, 5), "H", Theme {})
+    assert capture(grid, "") == before
+}
+
+priv fn check_banner_surround(before: Frame, after: Frame, area: ui.tokens.Area) {
+    for y: u64 in 0..before.rows {
+        for x: u64 in 0..before.cols {
+            if x < area.x.to_u64() || x >= area.right() || y < area.y.to_u64() || y >= area.bottom() {
+                let cell = y * before.cols + x
+                assert after.cells[cell] == before.cells[cell]
+            }
+        }
+    }
+}
+
+test "banner_cells BANNER-CLIP@1 shorter redraw removes strokes but keeps neighbours" {
+    let grid = banner_sentinels(11, 9)
+    let area = terminal.rect(2, 1, 7, 6)
+    let before = capture(grid, "")
+    render_banner(mut grid, area, "HH", Theme {})
+    let pair = capture(grid, "")
+    check_banner_surround(before, pair, area)
+    assert pair.row(3) == "##███ ███##"
+    render_banner(mut grid, area, "I", Theme {}, Banner { align: .Center })
+    let after = capture(grid, "")
+    check_banner_surround(before, after, area)
+    for y: u64 in 1..6 {
+        assert after.row(y) == if y == 1 || y == 5 { "##  ███  ##" } else { "##   █   ##" }
+    }
+    assert after.row(6) == "##       ##"
+}
+
+test "banner_cells BANNER-CLIP@1 partial area aligns inside the grid and protects wide edges" {
+    let grid = banner_sentinels(8, 6)
+    let area = terminal.rect(2, 1, 12, 8)
+    let ink = terminal.style_fg(terminal.ansi(1))
+    terminal.put_grapheme(mut grid, 1, 1, "界", ink)
+    let before = capture(grid, "")
+    render_banner(mut grid, area, "H", Theme {}, Banner { align: .End })
+    let frame = capture(grid, "")
+    check_banner_surround(before, frame, area)
+    assert frame.row(1) == "#界  █ █"
+    assert frame.row(3) == "##   ███"
+    assert frame.cells[10].width == 0
+
+    terminal.put_grapheme(mut grid, 6, 2, "界", ink)
+    let clipped = capture(grid, "")
+    let clip = terminal.rect(3, 2, 4, 2)
+    terminal.push_clip(mut grid, clip)
+    render_banner(mut grid, area, "I", Theme {}, Banner { align: .End })
+    assert terminal.clip_rect(grid) == clip
+    terminal.pop_clip(mut grid)
+    let after = capture(grid, "")
+    check_banner_surround(clipped, after, clip)
+    assert after.row(2) == "##    界"
+    assert after.row(3) == "##    ██"
+}
+
+test "banner_cells BANNER-FALLBACK@1 one cell short of width or height uses the same alignment and style" {
+    let grid = banner_sentinels(10, 7)
+    let area = terminal.rect(2, 1, 6, 5)
+    let before = capture(grid, "")
+    let theme = Theme { accent: terminal.rgb(7, 8, 9) }
+    render_banner(mut grid, area, "Hi", theme, Banner { align: .Center })
+    let small = capture(grid, "")
+    check_banner_surround(before, small, area)
+    assert small.row(1) == "##  Hi  ##"
+    assert small.cells[14].style == terminal.style_full(theme.accent, .Default, terminal.ATTR_BOLD)
+    for y: u64 in 2..6 { assert small.row(y) == "##      ##" }
+
+    let short = terminal.rect(1, 1, 8, 4)
+    render_banner(mut grid, short, "Hi", theme, Banner { align: .End, accent: false })
+    let after = capture(grid, "")
+    check_banner_surround(small, after, short)
+    assert after.row(1) == "#      Hi#"
+    assert after.cells[18].style == terminal.style_fg(theme.fg)
+    for y: u64 in 2..5 { assert after.row(y) == "#        #" }
+
+    let large = banner_sentinels(10, 7)
+    render_banner(mut large, area, "H", theme, Banner { size: .Large })
+    assert capture(large, "").row(1) == "##H     ##"
+}
+
+test "banner_cells BANNER-FALLBACK@1 unsupported clusters keep the whole heading plain" {
+    let grid = terminal.new_grid(80, 5)
+    let area = terminal.rect(0, 0, 80, 5)
+    for text in ["A?B", "A👩‍💻B", "AéB"] {
+        render_banner(mut grid, area, "Hi", Theme {})
+        render_banner(mut grid, area, text, Theme {})
+        let frame = capture(grid, "")
+        assert frame.row(0) == text
+        for y: u64 in 1..5 { assert frame.row(y) == "" }
+    }
+    render_banner(mut grid, area, "👩‍💻é", Theme {}, Banner { align: .End })
+    let frame = capture(grid, "")
+    assert frame.cells[77].text == "👩‍💻" && frame.cells[77].width == 2
+    assert frame.cells[78].text == "" && frame.cells[78].width == 0
+    assert frame.cells[79].text == "é" && frame.cells[79].width == 1
+}
+
+test "banner_cells BANNER-FALLBACK@1 a clipped cluster leaves a blank and empty input clears the heading" {
+    let grid = banner_sentinels(6, 3)
+    let area = terminal.rect(1, 1, 4, 1)
+    let before = capture(grid, "")
+    render_banner(mut grid, area, "A界👩‍💻", Theme {})
+    let frame = capture(grid, "")
+    check_banner_surround(before, frame, area)
+    assert frame.row(1) == "#A界 #"
+    assert frame.cells[8].width == 2
+    assert frame.cells[9].width == 0 && frame.cells[9].text == ""
+    assert frame.cells[10].width == 1
+    render_banner(mut grid, area, "", Theme {})
+    let empty = capture(grid, "")
+    check_banner_surround(before, empty, area)
+    assert empty.row(1) == "#    #"
+    for i: u64 in 7..11 { assert empty.cells[i].width == 1 }
+}
+
+test "banner_cells BANNER-FALLBACK@1 unsupported controls produce one plain heading" {
+    let grid = terminal.new_grid(30, 5)
+    render_banner(mut grid, terminal.rect(0, 0, 30, 5), "A\tB\nC", Theme {}, Banner { align: .End })
+    let frame = capture(grid, "")
+    assert frame.row(0) == "                         A B C"
+    for y: u64 in 1..5 { assert frame.row(y) == "" }
+}

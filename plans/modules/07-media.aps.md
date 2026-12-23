@@ -22,7 +22,10 @@ Large text, text-mode image fallback and a separate evaluation of outbound graph
 - **Expected Outcome:** Provide themed block glyphs with alignment, clipping and plain-text fallback for unsupported clusters or insufficient space.
 - **Validation:** `blood test -k banner_cells` compares centred and aligned examples at several widths, including zero width, joined emoji and unsupported glyphs.
 - **Dependencies:** BASE-004
-- **Status:** Ready
+- Verification mapping: plans/verification/MEDIA-001.md
+- **Files:** pkg/eddatui/{banner,banner_tests}.blood, docs/banner.md
+- **Evidence:** Run banner_cells for alignment, redraw, style and grapheme-safe fallback. See [banner coverage](../../docs/banner.md).
+- **Status:** In Progress
 
 ### MEDIA-002: Evaluate outbound terminal images
 
@@ -30,7 +33,10 @@ Large text, text-mode image fallback and a separate evaluation of outbound graph
 - **Expected Outcome:** Render a generated checkerboard as half blocks. Evaluate outbound Kitty, Sixel and iTerm2 protocols separately, including detection, multiplexers, placement, repaint, removal and bounded image dimensions. Record unsupported and untested combinations explicitly.
 - **Validation:** `blood test -k image_fallback` checks constrained dimensions, no-reply and text-only cases. Capture terminal and version evidence for each successful protocol. Decoder support alone cannot establish display support.
 - **Dependencies:** BASE-004, TERM-001
-- **Status:** Ready
+- Verification mapping: plans/verification/MEDIA-002.md
+- **Files:** pkg/eddatui/{image,image_tests}.blood, docs/{images,image-probe}.md
+- **Evidence:** Run image_fallback for checked pixel bounds, text and grid routes. See [six display probes](../../docs/image-probe.md) for direct and multiplexed results. Defer the optional transport until the overlay dependency and recovery design are verified.
+- **Status:** In Progress
 
 ### MEDIA-003: Integrate proven image transports
 
