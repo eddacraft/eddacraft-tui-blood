@@ -8,7 +8,7 @@ repeatable way to compare layout, colour, cursor movement and input as the
 library grows.
 
 Start with [BASE-001](modules/01-foundation.aps.md#base-001-build-a-library-and-a-separate-example-consumer).
-The library is still in planning. Each validation command describes a test the
+The first headless example is in [examples/label](../examples/label). Each validation command describes a test the
 corresponding change must supply.
 
 ## Problem & Success Criteria
@@ -16,7 +16,7 @@ corresponding change must supply.
 A small demo can draw a convincing screen while hiding failures in streaming
 text, resizing or terminal recovery. We will use these checks to judge the port.
 
-- [ ] A separate Blood application renders the example through the public API.
+- [x] A separate Blood application renders the example through the public API.
 - [ ] Replaying the same input and clock trace yields the same styled cells and focus.
 - [ ] Streaming text, a data-bound dashboard and a graph probe have reproducible results.
 - [ ] Every claimed interactive platform has native input and teardown evidence.

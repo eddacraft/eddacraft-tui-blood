@@ -1,0 +1,7 @@
+namespace eddatui
+
+test "package_smoke draws at the start of an otherwise blank grid" {
+    let frame = label("eddacraft", 16u16, 2u16)
+    assert frame.row(0u64) == "eddacraft"
+    assert frame.row(1u64) == ""
+}
