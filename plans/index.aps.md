@@ -13,7 +13,7 @@ text, resizing or terminal recovery. We will use these checks to judge the port.
 
 - [x] A separate Blood application renders the example through the public API.
 - [x] Replaying the same input and clock trace yields the same styled cells and focus.
-- [ ] Streaming text, a data-bound dashboard and a graph probe have reproducible results.
+- [x] Streaming text, a data-bound dashboard and a graph probe have reproducible results.
 - [ ] Every claimed interactive platform has native input and teardown evidence.
 - [ ] A clean installation reproduces the documented examples and limitations.
 
@@ -52,7 +52,7 @@ the underlying toolkit already provides a primitive.
 | --- | --- | --- |
 | Styled snapshots and headless tests | BASE-002 | [Partial](../docs/frames.md). Owned cells, focus, cursor and timed events. Two Rust crops checked, full-screen parity unverified. |
 | Theme overrides, colour depth, shell and status badges | BASE-004 | [Partial](../pkg/eddatui/shell_tests.blood). Two themes and four colour depths. The example covers three status badges. |
-| Terminal detection, session lifecycle and recovery | TERM-001, TERM-003 | [Partial](../tests/terminal_session.py). Linux PTY recovery tested. [Windows selects plain output](../docs/windows.md). Native Windows and macOS unverified. |
+| Terminal detection, session lifecycle and recovery | TERM-001, TERM-003 | [Partial](../tests/terminal_session.py). Linux PTY and [WezTerm controls](../docs/windows.md#linux-emulator-control) tested. [Windows selects plain output](../docs/windows.md). Native Windows and macOS unverified. |
 | Screen navigation, keyboard, paste, mouse and wake handling | TERM-002 | [Partial](../docs/events.md). Headless routing and private Linux wake and close tests. Live consoles remain unverified. |
 | Optional CLI runner and plain output | TERM-004 | [Partial](../docs/runner.md). Global options, dispatch and piped streams tested. Live console entry unverified. |
 | OSC 7501 program status | TERM-005 | [Partial](../pkg/eddatui/program_status_tests.blood). Caller-routed negotiation, limits and cleanup tested. Emulator support unverified. |
@@ -65,8 +65,8 @@ the underlying toolkit already provides a primitive.
 | Data tables, trees and searchable logs | KIT-003 | Missing |
 | Toasts and stacked notifications | KIT-004 | Missing |
 | Spinners, animations and parallel progress | KIT-005 | Missing |
-| Large text banners | MEDIA-001 | Missing |
-| Image fallback and terminal graphics | MEDIA-002, MEDIA-003 | Missing |
+| Large text banners | MEDIA-001 | [Partial](../docs/banner.md). Two block sizes and plain fallback. Limited glyph repertoire. |
+| Image fallback and terminal graphics | MEDIA-002, MEDIA-003 | [Partial](../docs/images.md). Text and half blocks. [Display probes](../docs/image-probe.md) use independent encoders. Blood graphics transport remains open. |
 
 Update the row with the implementation. Link a test or reproducible example
 for **Equivalent** or **Partial**, and name any remaining gap. Explain

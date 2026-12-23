@@ -25,7 +25,8 @@ Prototype review, target qualification and an independently installable experime
 - Verification mapping: plans/verification/QUAL-001.md
 - **Files:** docs/{feasibility,flow}.md, examples/graph_probe, tests/fixtures/graph
 - **Evidence:** Replay the five cases in [feasibility](../../docs/feasibility.md) and run the 16 graph_probe tests. Keep the original clipping case alongside both dense frames for independent route review.
-- **Status:** In Progress
+- **Integration:** [PR #11](https://github.com/eddacraft/eddacraft-tui-blood/pull/11) at `9628475`.
+- **Status:** Complete
 
 ### QUAL-002: Qualify platforms and measure runtime behaviour
 
