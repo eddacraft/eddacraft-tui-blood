@@ -25,7 +25,8 @@ The public [JSON fixtures](https://github.com/eddacraft/eddacraft-tui/tree/694ef
 - Verification mapping: plans/verification/SPEC-001.md
 - **Files:** `pkg/eddatui/spec*.blood`, `pkg/eddatui/package.blood`, `tests/fixtures/json_render/`, `docs/spec.md`
 - **Evidence:** Ten Linux x86-64 parser and validation tests passed without skips, including all three pinned templates and an acyclic chain of 50,000 elements. Binding and rendering remain open.
-- **Status:** In Progress
+- **Integration:** [PR #5](https://github.com/eddacraft/eddacraft-tui-blood/pull/5) at `7107d91`.
+- **Status:** Complete
 
 ### SPEC-002: Bind data and bound the render walk
 

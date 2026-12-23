@@ -1,4 +1,4 @@
 Workspace {
     toolchain: "0.0.19"
-    members: ["pkg/eddatui", "examples/label", "examples/status"]
+    members: ["pkg/eddatui", "examples/label", "examples/status", "examples/session_probe"]
 }

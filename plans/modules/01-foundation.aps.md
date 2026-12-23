@@ -2,7 +2,7 @@
 
 | ID | Priority | Status |
 | --- | --- | --- |
-| BASE | high | Ready |
+| BASE | high | Complete |
 
 **Last reviewed:** 2026-12-23
 
@@ -60,4 +60,5 @@ Package boundaries, test fixtures, continuous integration and a small screen usi
 - Verification mapping: plans/verification/BASE-004.md
 - **Files:** `pkg/eddatui/{theme,shell,status}.blood`, theme and shell tests, `examples/status/`, `docs/shell.md`, `workspace.blood`
 - **Evidence:** Seven shell tests passed on Linux x86-64 without skips. The branded 80×8 example produced the expected header, three distinct labels and footer with redirected output. No live terminal required.
-- **Status:** In Progress
+- **Integration:** [PR #5](https://github.com/eddacraft/eddacraft-tui-blood/pull/5) at `7107d91`.
+- **Status:** Complete

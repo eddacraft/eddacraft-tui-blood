@@ -1,0 +1,21 @@
+namespace eddatui
+
+test "terminal_session private PTYs and pipes" {
+    provide { std.sys.SystemProcess } {
+        let cmd = std.sys.command("python3")
+        std.sys.arg(mut cmd, "tests/terminal_session.py")
+        std.sys.timeout(mut cmd, 360_000_000_000)
+        let result = std.sys.Process.run_status(cmd)?
+        assert !result.timed_out
+        assert result.status == .Code { code: 0 }
+        assert std.text.contains(result.stdout, "TERM-OWNER@1 owner\n")
+        assert std.text.contains(result.stdout, "TERM-OWNER@1 mouse\n")
+        assert std.text.contains(result.stdout, "TERM-ROLLBACK@1 rollback\n")
+        assert std.text.contains(result.stdout, "TERM-INTERRUPT@1 interrupt\n")
+        assert std.text.contains(result.stdout, "TERM-SUSPEND@1 suspend\n")
+        assert std.text.contains(result.stdout, "TERM-TRAP@1 trap\n")
+        assert std.text.contains(result.stdout, "TERM-PLAIN@1 stdin\n")
+        assert std.text.contains(result.stdout, "TERM-PLAIN@1 stdout\n")
+        assert std.text.contains(result.stdout, "TERM-PLAIN@1 dumb\n")
+    }
+}
