@@ -1,0 +1,48 @@
+# Package, test harness and first screen
+
+| ID | Priority | Status |
+| --- | --- | --- |
+| BASE | high | Ready |
+
+**Last reviewed:** 2026-12-23
+
+## Purpose
+
+Give contributors a reproducible way to build the library and compare what users see in a terminal.
+
+## In Scope
+
+Package boundaries, test fixtures, continuous integration and a small screen using the public API.
+
+## Work Items
+
+### BASE-001: Build a library and a separate example consumer
+
+- **Intent:** Prove a new Blood application can depend on the library.
+- **Expected Outcome:** Pin a released Blood toolchain, commit manifests and lock data, and document the required capabilities and FFI grants. A separate example imports the package and draws a label into a headless grid using only public APIs. Importing the package must leave terminal modes unchanged.
+- **Validation:** `blood check && blood test -k package_smoke` from a clean checkout. Build the documented example and verify its label and exit status without a TTY.
+- **Status:** Ready
+
+### BASE-002: Compare cells, styles and input deterministically
+
+- **Intent:** Detect a misplaced cursor or lost status colour even when the visible text is unchanged.
+- **Expected Outcome:** A reusable harness captures graphemes, continuation cells, foreground, background, modifiers, focus and cursor. It accepts synthetic events, explicit dimensions and controlled time. Store a small set of public reference frames with source revision, provenance and regeneration steps.
+- **Validation:** `blood test -k frame_harness` detects deliberate single-cell style, width and cursor differences. Identical event traces produce identical captures on repeat runs.
+- **Dependencies:** BASE-001
+- **Status:** Ready
+
+### BASE-003: Check contributions in a clean environment
+
+- **Intent:** Make package and roadmap checks repeatable for outside contributors.
+- **Expected Outcome:** Document local commands and run pinned toolchain checks, tests and APS lint on pull requests. Use read-only permissions and public inputs. Keep skipped platform checks visible.
+- **Validation:** `aps lint --strict && blood check && blood test` locally. Confirm the same checks run on a pull request without repository secrets and that a failing fixture fails the test job.
+- **Dependencies:** BASE-001
+- **Status:** Ready
+
+### BASE-004: Render a themed shell and status screen
+
+- **Intent:** Establish the theme override and screen composition APIs with a small working example.
+- **Expected Outcome:** Compose header, content, footer, key hints and status badges with plain or branded chrome. Map public palette values to truecolour, 256, 16 and monochrome output. Keep blocked, unknown and failed states distinguishable without colour. Allow an application-defined theme.
+- **Validation:** `blood test -k shell_theme` compares both themes at 80×24, 120×40 and 200×60, plus zero and tiny areas. Check empty and non-empty NO_COLOR, TERM=dumb and redirected output against the documented policy.
+- **Dependencies:** BASE-002
+- **Status:** Ready

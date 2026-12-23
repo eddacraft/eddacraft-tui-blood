@@ -1,0 +1,57 @@
+# Terminal sessions and input
+
+| ID | Priority | Status |
+| --- | --- | --- |
+| TERM | high | Ready |
+
+**Last reviewed:** 2026-12-23
+
+## Purpose
+
+Keep one owner for terminal I/O while allowing applications to compose screens and drive their own event loops.
+
+## In Scope
+
+Lifecycle, key routing, pointer input, background work, platform qualification, optional CLI integration and program status.
+
+## Work Items
+
+### TERM-001: Exercise terminal entry and recovery under a pseudo-terminal
+
+- **Intent:** Leave the caller's shell usable on every supported exit path.
+- **Expected Outcome:** A session owns raw mode, alternate screen, cursor, paste and optional mouse reporting. Nested users borrow the session or receive a clean refusal before changing modes. Recover after partial entry, normal exit, interruption, suspend/resume and a runtime trap where supported. Provide a plain path for pipes and unsupported terminals.
+- **Validation:** `blood test -k terminal_session` includes a child-process PTY transcript and before/after mode checks. Force an inner exit, failed entry and interruption. Confirm the outer session survives and final teardown runs once.
+- **Dependencies:** BASE-001
+- **Status:** Ready
+
+### TERM-002: Route input and schedule one update per tick
+
+- **Intent:** Keep editing, navigation and animation predictable when the runtime redraws to settle focus.
+- **Expected Outcome:** Separate state updates from drawing. Route keyboard, mouse, paste, resize and worker messages through a screen interface. Distinguish back, quit and reset on screen re-entry. Text entry accepts literal navigation keys and spaces. Consume borrowed paste data before buffer reuse. Coalesce wakes without dropping messages or busy polling at idle.
+- **Validation:** `blood test -k event_trace` replays Tab, Shift-Tab, held keys, literal q, paste, resize, pointer input and a worker burst. Repeating a draw four times leaves the clock and actions unchanged. Closing the session releases waiting workers.
+- **Dependencies:** BASE-002, TERM-001
+- **Status:** Ready
+
+### TERM-003: Qualify the Windows wait and wake path
+
+- **Intent:** Establish whether the pinned toolkit supports an interactive Windows session.
+- **Expected Outcome:** Recheck [upstream issue 283](https://github.com/anomalyco/blood/issues/283) against the selected version. Provide a repeatable console probe covering the first wait, keyboard input, a background wake without input, resize and clean shutdown. Record outcomes per architecture. If unsupported, select plain output or return an explicit unsupported result before changing terminal state.
+- **Validation:** `blood test -k windows_fallback` covers the unavailable path. Attach actual Windows console results before claiming interactive support. A cross-build or skipped run leaves that target unverified.
+- **Dependencies:** TERM-002
+- **Status:** Ready
+
+### TERM-004: Offer an optional CLI runner
+
+- **Intent:** Let small programs reuse the session setup while larger programs keep their own argument parser.
+- **Expected Outcome:** Support help, version, theme, config path, plain mode and first-level command handoff. Accept pre-parsed options. Keep diagnostics separate from machine-readable stdout.
+- **Validation:** `blood test -k runner_contract` covers argument forwarding, unknown options, exit codes and piped streams. Help, version and plain mode never enter the alternate screen.
+- **Dependencies:** BASE-004, TERM-002
+- **Status:** Ready
+
+### TERM-005: Encode and negotiate OSC 7501 program status
+
+- **Intent:** Give applications an opt-in way to report progress without taking over their I/O.
+- **Expected Outcome:** Isolate the bounded encoder and incremental reply parser from terminal reads and writes. Validate tokens, scrub control and bidirectional formatting characters, preserve unrelated input and clear active status on exit. Unknown capability or timeout leaves ordinary text usable.
+- **Validation:** `blood test -k program_status` compares public wire fixtures, including fragmented replies, invalid tokens, control characters, byte limits, unknown totals and final clear. Confirm redirected output contains no protocol bytes.
+- **Dependencies:** TERM-001
+- **Status:** Ready

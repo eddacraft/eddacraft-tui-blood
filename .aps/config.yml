@@ -1,0 +1,5 @@
+cli_version: 0.9.0
+profile: solo
+plans_dir: plans/
+docs_dir: docs/
+tooling_root: .aps/

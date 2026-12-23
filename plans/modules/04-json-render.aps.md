@@ -1,0 +1,49 @@
+# Declarative JSON rendering
+
+| ID | Priority | Status |
+| --- | --- | --- |
+| SPEC | high | Ready |
+
+**Last reviewed:** 2026-12-23
+
+## Purpose
+
+Let an application supply a flat JSON component graph, bind data and add its own renderers without editing the library.
+
+## In Scope
+
+The public [JSON fixtures](https://github.com/eddacraft/eddacraft-tui/tree/694ef32d9cdef586d4d8a3bcb242318320c90c07/tests/fixtures/json_render), catalogue, renderer, extension API and synthetic bound data.
+
+## Work Items
+
+### SPEC-001: Parse and validate the public format
+
+- **Intent:** Distinguish an invalid document from a valid spec with missing display data.
+- **Expected Outcome:** Round-trip root, elements, heterogeneous props and ordered child IDs. Validate component names, missing roots, dangling children, cycles and layout fan-out. Specify duplicate-key handling and allow shared children.
+- **Validation:** `blood test -k spec_parse` round-trips all three public dashboard templates, checks the catalogue name fixture and asserts useful diagnostics for each invalid case.
+- **Dependencies:** BASE-001
+- **Status:** Ready
+
+### SPEC-002: Bind data and bound the render walk
+
+- **Intent:** Apply the same display rules to literal props and data supplied at runtime.
+- **Expected Outcome:** Resolve nested `$data` references with a defined missing-value fallback. Before layout or painting, sanitise nested strings and keys, limit per-area text and cap collections at 1,000 entries. Bound depth at 64 and visits at 4,096 even for shared subtrees. Degrade predictably on invalid props or exhausted budgets.
+- **Validation:** `blood test -k spec_bounds` checks missing, null and wrong-type data, terminal control sequences, oversized collections, cycles and repeated children. Assert bounded visits and control-free display values at the component boundary.
+- **Dependencies:** SPEC-001
+- **Status:** Ready
+
+### SPEC-003: Prove application-defined components with live data
+
+- **Intent:** Test extensibility before committing to a dispatch design.
+- **Expected Outcome:** A separate example registers a synthetic weather advisory list, lays out its children and renders a dashboard from changing readings. Bind a status, metric, table rows and the custom list from the same data object. Demonstrate an external renderer with no library source edits. Document how names resolve, how collisions fail and how unknown components degrade when validation is bypassed.
+- **Validation:** `blood test -k custom_component` renders the same spec with two data sets and a missing path. Check changed values, safe fallback, sanitised props and identical results on repeated draw.
+- **Dependencies:** SPEC-002, BASE-004
+- **Status:** Ready
+
+### SPEC-004: Render the base catalogue at each breakpoint
+
+- **Intent:** Keep published specs legible across terminal widths.
+- **Expected Outcome:** Implement Stack, Grid, Card, Separator, Heading, Text, Badge, StatusBadge, Alert, Progress, MetricCard and Table. Add line, bar and sparkline charts and mark HeatMap explicitly as a placeholder. Collapse grids and drop table columns predictably.
+- **Validation:** `blood test -k catalogue_frames` compares styled cells for the public templates and synthetic charts. Exercise widths 99, 100, 159 and 160, zero-height areas, missing props and clipped tables. Track placeholders separately from implemented renderers.
+- **Dependencies:** SPEC-003, QUAL-001
+- **Status:** Ready
