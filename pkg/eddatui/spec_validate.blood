@@ -1,0 +1,106 @@
+namespace eddatui
+
+/// The base vocabulary is case-sensitive. Extend a local copy for custom components.
+pub fn base_catalogue() -> Set<str> {
+    let names: Vec<str> = [
+        "Card", "Stack", "Grid", "Heading", "Text", "Badge",
+        "Separator", "Table", "Alert", "Progress", "MetricCard", "StatusBadge",
+    ]
+    let catalogue = Set.new<str>()
+    for i: u64 in 0..names.len() {
+        let _ = catalogue.insert(names[i].clone())
+    }
+    catalogue
+}
+
+pub const MAX_LAYOUT_CHILDREN: u64 = 512;
+
+@derive(std.Eq, std.Show)
+pub enum SpecIssue {
+    MissingRoot { id: str },
+    UnknownComponent { id: str, component: str },
+    DanglingChild { parent: str, child: str },
+    TooManyChildren { id: str, count: u64, limit: u64 },
+    Cycle { path: Vec<str> },
+}
+
+/// Check every element, including detached subgraphs, without resolving props.
+pub fn RenderSpec.validate(spec: RenderSpec, catalogue: Set<str>) -> Vec<SpecIssue> {
+    let issues = Vec.new<SpecIssue>()
+    if !spec.elements.contains(spec.root) {
+        issues.push(.MissingRoot { id: spec.root.clone() })
+    }
+    spec.elements.for_each() { id, node =>
+        if !catalogue.contains(node.component) {
+            issues.push(.UnknownComponent { id: id.clone(), component: node.component.clone() })
+        }
+        for i: u64 in 0..node.children.len() {
+            if !spec.elements.contains(node.children[i]) {
+                issues.push(.DanglingChild { parent: id.clone(), child: node.children[i].clone() })
+            }
+        }
+        if node.component == "Stack" && node.children.len() > MAX_LAYOUT_CHILDREN {
+            issues.push(.TooManyChildren {
+                id: id.clone(), count: node.children.len(), limit: MAX_LAYOUT_CHILDREN,
+            })
+        }
+    }
+    if spec_cycle(spec) is .Some(path) {
+        issues.push(.Cycle { path })
+    }
+    issues
+}
+
+@derive(Copy)
+priv enum Visit { Active, Done }
+
+priv struct VisitFrame {
+    id: str,
+    next: u64 = 0,
+}
+
+// Iterative DFS over every component. An edge to a completed node is sharing,
+// while an edge back into the current path closes a cycle.
+priv fn spec_cycle(spec: RenderSpec) -> Option<Vec<str>> {
+    let marks = Map.new<str, Visit>()
+    let stack = Vec.new<VisitFrame>()
+    let ids = spec.elements.keys_view()
+    for i: u64 in 0..ids.len {
+        if marks.contains(ids[i]) { continue }
+        marks.insert(ids[i].clone(), .Active)
+        stack.push(VisitFrame { id: ids[i].clone() })
+
+        while !stack.is_empty() {
+            let top = stack.len() - 1
+            let .Some(node) = spec.elements.get_view(stack[top].id) else { return .None }
+            let next = stack[top].next
+            if next == node.children.len() {
+                marks.insert(stack[top].id.clone(), .Done)
+                let _ = stack.pop() ?? return .None
+                continue
+            }
+
+            stack[top].next += 1
+            let child = node.children[next]
+            if !spec.elements.contains(child) { continue }
+            match marks.lookup(child) {
+                .None => {
+                    marks.insert(child.clone(), .Active)
+                    stack.push(VisitFrame { id: child.clone() })
+                },
+                .Some(.Done) => {},
+                .Some(.Active) => {
+                    let first = 0u64
+                    while stack[first].id != child { first += 1 }
+                    let path = Vec.new<str>()
+                    for j: u64 in first..stack.len() {
+                        path.push(stack[j].id.clone())
+                    }
+                    path.push(child.clone())
+                    return .Some(path)
+                },
+            }
+        }
+    }
+    .None
+}

@@ -1,0 +1,115 @@
+namespace eddatui
+
+priv fn expected_footer(cols: u64, logo: str) -> str {
+    let s = "q quit"
+    for _i: u64 in 6..(cols - logo.str_width()) { s.push(" ") }
+    s.push(logo)
+    s
+}
+
+priv fn check_shell(cols: u64, rows: u64, theme: Theme, chrome: Chrome) {
+    let grid = terminal.new_grid(cols, rows)
+    let content = render_shell(mut grid, "Status", "q quit", theme, chrome, .TrueColor)
+    let frame = capture(grid, "")
+    assert frame.cols == cols && frame.rows == rows
+    assert content.cols == cols
+    if cols == 0 || rows == 0 {
+        assert frame.cells.len() == 0 && content.rows == 0
+        return
+    }
+    assert content.top == 1
+    let branded = chrome == .Branded
+    if rows == 1 {
+        assert content.rows == 0
+        assert frame.row(0) == if branded { "[" } else { "e" }
+        return
+    }
+    assert content.rows == rows - 2
+    if rows == 2 {
+        assert frame.row(0) == if branded { "[■]" } else { "edd" }
+        assert frame.row(1) == if branded { "[■]" } else { "[ ]" }
+        return
+    }
+    assert frame.row(0) == if branded { "[■] eddacraft > Status" } else { "eddacraft > Status" }
+    assert frame.cells[0].style.fg == theme.accent
+    assert terminal.attr_has(frame.cells[0].style.attr, terminal.ATTR_BOLD)
+    assert frame.row(1) == "" && frame.row(rows - 2) == ""
+    let logo = if branded { "[■] e d d a c r a f t" } else { "[ ] eddacraft" }
+    assert frame.row(rows - 1) == expected_footer(cols, logo)
+    assert frame.cells[cols * (rows - 1)].style.fg == theme.muted
+}
+
+test "shell_theme SHELL-LAYOUT@1 reserves content and handles empty and tiny grids" {
+    for theme in [Theme {}, Theme { accent: terminal.rgb(5, 60, 255), muted: terminal.rgb(32, 147, 241) }] {
+        for chrome in [Chrome.Plain, Chrome.Branded] {
+            check_shell(80, 24, theme, chrome)
+            check_shell(120, 40, theme, chrome)
+            check_shell(200, 60, theme, chrome)
+            check_shell(0, 0, theme, chrome)
+            check_shell(0, 3, theme, chrome)
+            check_shell(3, 0, theme, chrome)
+            check_shell(1, 1, theme, chrome)
+            check_shell(3, 2, theme, chrome)
+        }
+    }
+}
+
+test "shell_theme SHELL-LAYOUT@1 footer clips hints before the two-cell gap" {
+    let grid = terminal.new_grid(27, 3)
+    let _ = render_shell(mut grid, "Status", "0123456789", Theme {}, .Branded, .Mono)
+    assert capture(grid, "").row(2) == "0123  [■] e d d a c r a f t"
+}
+
+priv fn check_status(cols: u64, rows: u64, theme: Theme, chrome: Chrome, depth: ColourDepth) {
+    let screen = status_screen(cols, rows, theme, chrome, depth)
+    assert screen.row(1) == "[ BLOCKED ] Blocked"
+    assert screen.row(2) == "[ ?? ] Unknown"
+    assert screen.row(3) == "[ ERR ] Failed"
+    let blocked = screen.cells[cols].style
+    let unknown = screen.cells[cols * 2].style
+    let failed = screen.cells[cols * 3].style
+    assert terminal.attr_has(blocked.attr, terminal.ATTR_BOLD)
+    assert terminal.attr_has(failed.attr, terminal.ATTR_BOLD)
+    if depth == .TrueColor {
+        assert blocked.bg == theme.error && blocked.fg == theme.bg
+        assert unknown == terminal.style_fg(theme.muted)
+        assert failed.fg == theme.error && failed.bg == .Default
+    }
+    if depth == .Mono {
+        assert terminal.attr_has(blocked.attr, terminal.ATTR_REVERSE)
+        for cell in screen.cells {
+            assert cell.style.fg == .Default && cell.style.bg == .Default
+        }
+    }
+}
+
+test "shell_theme SHELL-STATUS@1 distinguishes three states across sizes and themes" {
+    for theme in [Theme {}, Theme { error: terminal.rgb(250, 50, 70), muted: terminal.rgb(90, 90, 90) }] {
+        for chrome in [Chrome.Plain, Chrome.Branded] {
+            for depth in [ColourDepth.TrueColor, ColourDepth.Mono] {
+                check_status(80, 24, theme, chrome, depth)
+                check_status(120, 40, theme, chrome, depth)
+                check_status(200, 60, theme, chrome, depth)
+            }
+            let tiny = status_screen(3, 2, theme, chrome, .Mono)
+            assert tiny.row(1) == if chrome == .Branded { "[■]" } else { "[ ]" }
+            let short = status_screen(20, 3, theme, chrome, .Mono)
+            assert short.row(1) == "[ BLOCKED ] Blocked"
+            assert !short.row(2).contains("Unknown")
+            assert status_screen(0, 0, theme, chrome, .Mono).cells.len() == 0
+        }
+    }
+}
+
+test "shell_theme SHELL-PALETTE@1 header and badge cells on the example screen" {
+    let theme = Theme {}
+    let plain = status_screen(80, 8, theme, .Branded, .Mono)
+    assert plain.row(0) == "[■] eddacraft > Status"
+    assert plain.row(7) == "q quit                                                     [■] e d d a c r a f t"
+    let low = status_screen(80, 8, theme, .Branded, .Ansi16)
+    assert low.cells[0].style == terminal.style_full(terminal.ansi(3), .Default, terminal.ATTR_BOLD)
+    assert low.cells[80].style.bg == terminal.ansi(1)
+    let indexed = status_screen(80, 8, theme, .Branded, .Ansi256)
+    assert indexed.cells[0].style.fg == terminal.palette(166)
+    assert indexed.cells[80].style.bg == terminal.palette(167)
+}

@@ -22,7 +22,10 @@ The public [JSON fixtures](https://github.com/eddacraft/eddacraft-tui/tree/694ef
 - **Expected Outcome:** Round-trip root, elements, heterogeneous props and ordered child IDs. Validate component names, missing roots, dangling children, cycles and layout fan-out. Specify duplicate-key handling and allow shared children.
 - **Validation:** `blood test -k spec_parse` round-trips all three public dashboard templates, checks the catalogue name fixture and asserts useful diagnostics for each invalid case.
 - **Dependencies:** BASE-001
-- **Status:** Ready
+- Verification mapping: plans/verification/SPEC-001.md
+- **Files:** `pkg/eddatui/spec*.blood`, `pkg/eddatui/package.blood`, `tests/fixtures/json_render/`, `docs/spec.md`
+- **Evidence:** Ten Linux x86-64 parser and validation tests passed without skips, including all three pinned templates and an acyclic chain of 50,000 elements. Binding and rendering remain open.
+- **Status:** In Progress
 
 ### SPEC-002: Bind data and bound the render walk
 

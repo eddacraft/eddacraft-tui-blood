@@ -1,0 +1,10 @@
+namespace status
+
+/// Print a plain transcript of a headless, branded status screen.
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let screen = eddatui.status_screen(80u64, 8u64, eddatui.Theme {}, .Branded, .Mono)
+    for y: u64 in 0..screen.rows {
+        std.sys.Stdio.write_out(screen.row(y))?
+        std.sys.Stdio.write_out("\n")?
+    }
+}

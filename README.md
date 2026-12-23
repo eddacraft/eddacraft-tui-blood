@@ -1,9 +1,9 @@
 # eddacraft-tui-blood
 
-An experimental native Blood terminal component library. The first example
-renders a label into a 16 × 2 headless grid. It needs no terminal and writes
-one line of plain text. Interactive sessions and installation from a Git
-revision remain on the [roadmap](plans/index.aps.md).
+An experimental native Blood terminal component library. Render a headless
+status screen, replay timed input and validate JSON dashboards without a
+terminal. Interactive sessions and installation from a Git revision remain on
+the [roadmap](plans/index.aps.md).
 
 ## Run the example
 
@@ -21,9 +21,21 @@ blood pkg fetch
 blood check
 blood --frozen build label.main -o "$tools/label"
 "$tools/label" </dev/null
+blood --frozen build status.main -o "$tools/status"
+"$tools/status" </dev/null
 ```
 
-Expect `eddacraft` and exit code 0. The extraction skips the precompiled
+The first application prints `eddacraft`. The [second](examples/status/main.blood)
+renders a branded 80 × 8 screen and prints its text. The first four rows read
+
+```text
+[■] eddacraft > Status
+[ BLOCKED ] Blocked
+[ ?? ] Unknown
+[ ERR ] Failed
+```
+
+Both applications exit with code 0. The extraction skips the precompiled
 standard library archive to avoid a thread-local storage linker error seen
 with Clang 20.1.8. Keep the rest of the distribution together. If your Clang
 binary has a version suffix, set `BLOOD_CC` to its absolute path.
@@ -36,11 +48,22 @@ binary has a version suffix, set `BLOOD_CC` to its absolute path.
 headless driver. Call `frame.row(index)` with a zero-based row index to read
 the text without trailing spaces.
 
-The example uses `.Stdio` for stdout. Its dependency on `eddatui` grants
+Both examples use `.Stdio` for stdout. Each dependency on `eddatui` grants
 `.Env` and `allow_ffi: true`. The [library manifest](pkg/eddatui/package.blood)
 grants both directly to `tui` and `terminal` for the toolkit's host bindings.
 The label path uses synthetic terminal capabilities and never opens a
 terminal or enters raw mode.
+
+The library tests use `.Fs` to read public JSON fixtures. This grant is
+limited to tests.
+
+## Build a screen
+
+- [Choose a theme and colour depth](docs/shell.md) and compose a header,
+  status badges and a footer. The caller supplies terminal facts.
+- [Parse and validate a dashboard](docs/spec.md) against the base vocabulary
+  or a set of names supplied by the application. Data binding and rendering
+  are separate roadmap items.
 
 ## Compare frames
 
@@ -64,6 +87,8 @@ aps lint --strict && blood check && blood test
 blood --frozen check
 git diff --exit-code -- package.lock
 blood test -k package_smoke
+blood test -k shell_theme
+blood test -k spec_parse
 python3 tests/consumer.py
 ```
 

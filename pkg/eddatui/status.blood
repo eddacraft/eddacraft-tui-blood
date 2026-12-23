@@ -1,0 +1,33 @@
+namespace eddatui
+
+@derive(Copy, Eq)
+pub enum Status { Blocked, Unknown, Failed }
+
+/// Paint a single badge on the given content row, relative to the shell.
+pub fn status_badge(
+    mut grid: terminal.Grid, area: ContentArea, row: u64,
+    status: Status, theme: Theme, depth: ColourDepth,
+) {
+    if row >= area.rows || area.top >= grid.rows || row >= grid.rows - area.top { return }
+    let style = match status {
+        .Blocked => terminal.style_full(theme.bg, theme.error, terminal.ATTR_BOLD),
+        .Unknown => terminal.style_fg(theme.muted),
+        .Failed => terminal.style_full(theme.error, .Default, terminal.ATTR_BOLD),
+    }
+    let text = match status {
+        .Blocked => "[ BLOCKED ] Blocked",
+        .Unknown => "[ ?? ] Unknown",
+        .Failed => "[ ERR ] Failed",
+    }
+    let _ = terminal.put_str_clipped(mut grid, 0, area.top + row, area.cols, text, adapt_style(style, depth))
+}
+
+/// Draw the example without acquiring a terminal or consulting the process environment.
+pub fn status_screen(cols: u64, rows: u64, theme: Theme, chrome: Chrome, depth: ColourDepth) -> Frame {
+    let grid = terminal.new_grid(cols, rows)
+    let area = render_shell(mut grid, "Status", "q quit", theme, chrome, depth)
+    status_badge(mut grid, area, 0, .Blocked, theme, depth)
+    status_badge(mut grid, area, 1, .Unknown, theme, depth)
+    status_badge(mut grid, area, 2, .Failed, theme, depth)
+    capture(grid, "")
+}

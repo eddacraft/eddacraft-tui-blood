@@ -36,7 +36,8 @@ Package boundaries, test fixtures, continuous integration and a small screen usi
 - Verification mapping: plans/verification/BASE-002.md
 - **Files:** `pkg/eddatui/frame.blood`, `pkg/eddatui/frame_tests.blood`, `docs/frames.md`, manifests and lockfile
 - **Evidence:** Six native frame tests passed without skips on Linux x86-64. Both 12-cell reference crops matched, and replay detected isolated width, style, focus and cursor changes.
-- **Status:** In Progress
+- **Integration:** [PR #4](https://github.com/eddacraft/eddacraft-tui-blood/pull/4) at `8aaaf69`.
+- **Status:** Complete
 
 ### BASE-003: Check contributions in a clean environment
 
@@ -46,8 +47,9 @@ Package boundaries, test fixtures, continuous integration and a small screen usi
 - **Dependencies:** BASE-001
 - Verification mapping: plans/verification/BASE-003.md
 - **Files:** `.github/workflows/check.yml`, `scripts/install-tools.sh`, `README.md`
-- **Evidence:** [Negative control](https://github.com/eddacraft/eddacraft-tui-blood/actions/runs/51260280549) failed on `ci_rejects_failing_fixture` after setup, lint and package checks passed. The probe was closed unmerged. Linux arm64, macOS, Windows and live consoles are skipped.
-- **Status:** In Progress
+- **Evidence:** [Clean job](https://github.com/eddacraft/eddacraft-tui-blood/actions/runs/51260909381) passed all seven native tests, both process checks and strict lint with zero test skips. [Negative control](https://github.com/eddacraft/eddacraft-tui-blood/actions/runs/51260280549) failed on `ci_rejects_failing_fixture` after setup, lint and package checks passed. The probe was closed unmerged. Linux arm64, macOS, Windows and live consoles are skipped.
+- **Integration:** [PR #4](https://github.com/eddacraft/eddacraft-tui-blood/pull/4) at `8aaaf69`.
+- **Status:** Complete
 
 ### BASE-004: Render a themed shell and status screen
 
@@ -55,4 +57,7 @@ Package boundaries, test fixtures, continuous integration and a small screen usi
 - **Expected Outcome:** Compose header, content, footer, key hints and status badges with plain or branded chrome. Map public palette values to truecolour, 256, 16 and monochrome output. Keep blocked, unknown and failed states distinguishable without colour. Allow an application-defined theme.
 - **Validation:** `blood test -k shell_theme` compares both themes at 80×24, 120×40 and 200×60, plus zero and tiny areas. Check empty and non-empty NO_COLOR, TERM=dumb and redirected output against the documented policy.
 - **Dependencies:** BASE-002
-- **Status:** Ready
+- Verification mapping: plans/verification/BASE-004.md
+- **Files:** `pkg/eddatui/{theme,shell,status}.blood`, theme and shell tests, `examples/status/`, `docs/shell.md`, `workspace.blood`
+- **Evidence:** Seven shell tests passed on Linux x86-64 without skips. The branded 80×8 example produced the expected header, three distinct labels and footer with redirected output. No live terminal required.
+- **Status:** In Progress

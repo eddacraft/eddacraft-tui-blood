@@ -1,0 +1,74 @@
+namespace eddatui
+
+test "shell_theme SHELL-DEPTH@1 respects presence, redirection and exact values" {
+    assert colour_depth(false, .None, .Some("truecolor"), .Some("xterm")) == .Mono
+    assert colour_depth(true, .Some(""), .Some("24bit"), .Some("xterm")) == .Mono
+    assert colour_depth(true, .Some("1"), .None, .Some("xterm-256color")) == .Mono
+    assert colour_depth(true, .None, .Some("truecolor"), .Some("dumb")) == .Mono
+    assert colour_depth(true, .None, .Some("24bit"), .Some("")) == .Mono
+    assert colour_depth(true, .None, .Some("TrUeCoLoR"), .None) == .TrueColor
+    assert colour_depth(true, .None, .Some("24BIT"), .Some("xterm-256color")) == .TrueColor
+    assert colour_depth(true, .None, .Some("24bitmap"), .Some("vt100")) == .Ansi16
+    assert colour_depth(true, .None, .None, .Some("screen-256color-bce")) == .Ansi256
+    assert colour_depth(true, .None, .None, .None) == .Mono
+}
+
+priv fn check_depth(colour: terminal.Color, xterm: u8, ansi: terminal.Color, bold: bool) {
+    let source = terminal.style_fg(colour)
+    assert adapt_style(source, .TrueColor) == source
+    assert adapt_style(source, .Ansi256) == terminal.style_fg(terminal.palette(xterm))
+    let attr = if bold { terminal.ATTR_BOLD } else { terminal.ATTR_NONE }
+    assert adapt_style(source, .Ansi16) == terminal.style_full(ansi, .Default, attr)
+    assert adapt_style(source, .Mono) == terminal.style_full(.Default, .Default, attr)
+}
+
+test "shell_theme SHELL-PALETTE@1 adapts all 19 reference colours" {
+    check_depth(terminal.rgb(42, 42, 46), 235, terminal.ansi(0), false)
+    check_depth(terminal.rgb(207, 94, 94), 167, terminal.ansi(1), false)
+    check_depth(terminal.rgb(59, 151, 98), 65, terminal.ansi(2), false)
+    check_depth(terminal.rgb(208, 140, 56), 172, terminal.ansi(3), false)
+    check_depth(terminal.rgb(97, 163, 230), 75, terminal.ansi(4), false)
+    check_depth(terminal.rgb(176, 138, 218), 140, terminal.ansi(5), false)
+    check_depth(terminal.rgb(0, 179, 194), 37, terminal.ansi(6), false)
+    check_depth(terminal.rgb(183, 183, 186), 250, terminal.ansi(7), false)
+    check_depth(terminal.rgb(133, 133, 138), 102, terminal.ansi(8), false)
+    check_depth(terminal.rgb(235, 119, 117), 174, terminal.ansi(9), false)
+    check_depth(terminal.rgb(86, 176, 121), 72, terminal.ansi(10), false)
+    check_depth(terminal.rgb(235, 165, 83), 179, terminal.ansi(11), false)
+    check_depth(terminal.rgb(124, 189, 255), 111, terminal.ansi(12), false)
+    check_depth(terminal.rgb(201, 163, 245), 183, terminal.ansi(13), false)
+    check_depth(terminal.rgb(60, 205, 220), 44, terminal.ansi(14), false)
+    check_depth(terminal.rgb(235, 235, 235), 255, terminal.ansi(15), false)
+    check_depth(terminal.rgb(13, 13, 15), 232, .Default, false)
+    check_depth(terminal.rgb(217, 90, 0), 166, terminal.ansi(3), true)
+    check_depth(terminal.rgb(214, 126, 169), 175, terminal.ansi(13), false)
+    let defaults = Theme {}
+    assert defaults.fg == terminal.rgb(235, 235, 235)
+    assert defaults.bg == terminal.rgb(13, 13, 15)
+    assert defaults.accent == terminal.rgb(217, 90, 0)
+    assert defaults.muted == terminal.rgb(133, 133, 138)
+    assert defaults.error == terminal.rgb(207, 94, 94)
+    assert adapt_style(terminal.style_fg_bg(defaults.fg, defaults.bg), .Mono) == terminal.style_fg(.Default)
+    let highlight = terminal.style_fg_bg(defaults.bg, defaults.error)
+    assert adapt_style(highlight, .Mono) == terminal.style_full(.Default, .Default, terminal.ATTR_REVERSE)
+}
+
+test "shell_theme SHELL-PALETTE@1 custom RGB and indexed colours leave defaults intact" {
+    let custom = Theme { accent: terminal.rgb(255, 0, 0) }
+    let normal = Theme {}
+    assert normal.accent == terminal.rgb(217, 90, 0)
+    assert custom.fg == normal.fg && custom.bg == normal.bg
+    assert normal.success == terminal.rgb(59, 151, 98)
+    assert normal.warning == terminal.rgb(208, 140, 56)
+    assert normal.info == terminal.rgb(97, 163, 230)
+    let src = terminal.style_fg(custom.accent)
+    assert adapt_style(src, .Ansi256) == terminal.style_fg(terminal.palette(196))
+    assert adapt_colour(terminal.palette(196), .Ansi16) == terminal.ansi(1)
+    assert adapt_colour(terminal.palette(3), .Ansi16) == terminal.ansi(3)
+    assert adapt_colour(terminal.ansi(4), .Ansi256) == terminal.ansi(4)
+    let override = status_screen(80, 8, custom, .Branded, .Ansi256)
+    let baseline = status_screen(80, 8, normal, .Branded, .Ansi256)
+    assert override.cells[0].style.fg == terminal.palette(196)
+    assert baseline.cells[0].style.fg == terminal.palette(166)
+    for y: u64 in 0..8 { assert override.row(y) == baseline.row(y) }
+}

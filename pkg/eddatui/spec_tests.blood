@@ -1,0 +1,188 @@
+namespace eddatui
+
+priv fn check_dashboard(source: str, title: str, count: u64) fails { SpecError, std.json.Bad, NotFound } {
+    let spec = parse_spec(source)?
+    let again = parse_spec(spec.encode())?
+    assert spec.validate(base_catalogue()).is_empty()
+    assert again.validate(base_catalogue()).is_empty()
+    assert again.title == title && again.version == "1.0"
+    assert again.root == "page" && again.elements.len() == count
+    assert spec.encode() == again.encode()
+
+    // Compare all elements with the independent wire DOM, including child order.
+    let doc = std.json.Value.parse(source)?
+    assert again.description == doc.get("description")?.as_str()
+    let entries = doc.get("elements")?
+    let ids = again.elements.keys_view()
+    for i: u64 in 0..ids.len {
+        let expected = entries.get(ids[i])?
+        let actual = again.elements.get(ids[i])?
+        assert expected.get("type")?.as_str() == .Some(actual.component.clone())
+        if expected.get_view("props") is .Some(props) {
+            assert actual.props == props.to_owned()
+        } else {
+            assert actual.props.is_object() && actual.props.len() == 0
+        }
+        if expected.get_view("children") is .Some(children) {
+            assert children.len() == actual.children.len()
+            for j: u64 in 0..children.len() {
+                assert children.at(j)?.as_str() == .Some(actual.children[j].clone())
+            }
+        } else {
+            assert actual.children.is_empty()
+        }
+    }
+}
+
+test "spec_parse SPEC-WIRE@1 public dashboard round trips" {
+    provide { std.sys.Host } {
+        let dir = "tests/fixtures/json_render/"
+        check_dashboard(std.sys.Fs.read_text("${dir}architecture-health.dashboard.json")?, "Architecture Health", 35)?
+        check_dashboard(std.sys.Fs.read_text("${dir}gate-summary.dashboard.json")?, "Gate Summary", 16)?
+        check_dashboard(std.sys.Fs.read_text("${dir}watch-session.dashboard.json")?, "Watch Session", 17)?
+    }
+}
+
+priv fn spec_doc(elements: str) -> str {
+    "{\"title\":\"t\",\"version\":\"1\",\"root\":\"a\",\"elements\":$elements}"
+}
+
+test "spec_parse SPEC-WIRE@1 heterogeneous props are distinct from graph edges" {
+    let source = spec_doc(r#"{"a":{"type":"Text","props":{"children":[null,true,123.40,"x",{"n":1}]},"visible":{"ok":true}},"b":{"type":"Grid","visible":null}}"#)
+    let spec = parse_spec(parse_spec(source)?.encode())?
+    assert spec.description.is_none()
+    let a = spec.elements.get("a")?
+    assert a.children.is_empty()
+    assert a.props.get("children")?.encode() == r#"[null,true,123.40,"x",{"n":1}]"#
+    assert a.visible.encode() == r#"{"ok":true}"#
+    let b = spec.elements.get("b")?
+    assert b.props.encode() == "{}" && b.children.is_empty() && b.visible.is_null()
+    assert !spec.encode().contains(r#""visible":null"#)
+}
+
+priv fn spec_rejects(source: str, field: str) {
+    let result = try {
+        let _ = parse_spec(source)?
+        "accepted"
+    } catch { SpecError { message } => message }
+    assert result.contains(field)
+}
+
+test "spec_parse SPEC-SHAPE@1 diagnostics distinguish malformed input from invalid graphs" {
+    spec_rejects("{", "byte")
+    spec_rejects("[]", "object")
+    let good = spec_doc(r#"{"a":{"type":"Text"}}"#)
+    spec_rejects(good.replace(r#""title":"t","#, ""), "title")
+    spec_rejects(good.replace(r#""version":"1","#, ""), "version")
+    spec_rejects(good.replace(r#""root":"a","#, ""), "root")
+    spec_rejects(good.replace(r#""elements""#, r#""other""#), "elements")
+    spec_rejects(good.replace(r#""type""#, r#""other""#), "elements.a.type")
+    spec_rejects(good.replace(r#""t""#, "7"), "title")
+    spec_rejects(good.replace(r#""1""#, "7"), "version")
+    spec_rejects(good.replace(r#""root":"a""#, r#""root":7"#), "root")
+    spec_rejects(good.replace(r#""elements""#, r#""description":7,"elements""#), "description")
+    spec_rejects(good.replace(r#""Text""#, "7"), "elements.a.type")
+    spec_rejects(spec_doc("[]"), "elements")
+    spec_rejects(spec_doc(r#"{"a":[] }"#), "elements.a")
+    spec_rejects(good.replace(r#""Text""#, r#""Text","props":[]"#), "elements.a.props")
+    spec_rejects(good.replace(r#""Text""#, r#""Text","children":{}"#), "elements.a.children")
+    spec_rejects(good.replace(r#""Text""#, r#""Text","children":[4]"#), "elements.a.children[0]")
+}
+
+test "spec_parse SPEC-KEYS@1 last map member wins but schema fields must be unique" {
+    let wire = spec_doc(r#"{"a":{"type":"Gone"},"a":{"type":"Text","props":{"old":0,"old":2}}}"#)
+    let parsed = parse_spec(wire)?
+    assert parsed.elements.len() == 1
+    assert parsed.validate(base_catalogue()).is_empty()
+    let element = parsed.elements.get("a")?
+    assert element.component == "Text"
+    assert element.props.get("old")?.as_u64() == .Some(2)
+    assert element.props.len() == 1
+    let nested = parse_spec(spec_doc(r#"{"a":{"type":"Text","props":{"items":[{"x":1,"x":2}]}}}"#))?
+    assert nested.elements.get("a")?.props.encode() == r#"{"items":[{"x":2}]}"#
+    assert !parsed.encode().contains("Gone") && !parsed.encode().contains(r#""old":0"#)
+    spec_rejects(wire.replace(r#""root":"#, r#""root":"b","root":"#), "duplicate root")
+    spec_rejects(wire.replace(r#""Text""#, r#""Text","type":"Text""#), "duplicate elements.a.type")
+}
+
+test "spec_parse SPEC-NAMES@1 the public catalogue matches in both directions" {
+    provide { std.sys.Host } {
+        let source = std.sys.Fs.read_text("tests/fixtures/json_render/catalog-names.json")?
+        let expected = std.json.Value.parse(source)?.get("components")?
+        let names = base_catalogue()
+        let fixture = Set.new<str>()
+        for i: u64 in 0..expected.len() {
+            let name = expected.at(i)?.as_str() ?? ""
+            assert names.contains(name)
+            assert fixture.insert(name)
+        }
+        assert fixture.len() == 12 && names.len() == 12
+        let actual = names.items_view()
+        for i: u64 in 0..actual.len {
+            assert fixture.contains(actual[i])
+        }
+    }
+    let graph = parse_spec(spec_doc(r#"{"a":{"type":"text"}}"#))?
+    let catalogue = base_catalogue()
+    let problems = graph.validate(catalogue)
+    assert problems.len() == 1
+    assert problems[0] == SpecIssue.UnknownComponent { id: "a", component: "text" }
+    assert catalogue.insert("text")
+    assert graph.validate(catalogue).is_empty()
+}
+
+test "spec_parse SPEC-GRAPH@1 collects reference errors and ignores absent data" {
+    let broken = parse_spec(spec_doc(r#"{"b":{"type":"Missing","children":["gone"]}}"#))?
+    let problems = broken.validate(base_catalogue())
+    assert problems.len() == 3
+    assert problems.contains(SpecIssue.MissingRoot { id: "a" })
+    assert problems.contains(SpecIssue.UnknownComponent { id: "b", component: "Missing" })
+    assert problems.contains(SpecIssue.DanglingChild { parent: "b", child: "gone" })
+    let valid = parse_spec(spec_doc(r#"{"a":{"type":"Text"},"b":{"type":"Badge","props":{"label":{"$data":"missing.key"}}}}"#))?
+    assert valid.validate(base_catalogue()).is_empty()
+}
+
+test "spec_parse SPEC-GRAPH@1 reports closed cycles including detached nodes" {
+    let catalogue = base_catalogue()
+    let self_loop = parse_spec(spec_doc(r#"{"a":{"type":"Stack","children":["a"]}}"#))?
+    let both = parse_spec(spec_doc(r#"{"a":{"type":"Stack","children":["b"]},"b":{"type":"Stack","children":["a"]}}"#))?
+    let detached = parse_spec(spec_doc(r#"{"a":{"type":"Text"},"b":{"type":"Stack","children":["c"]},"c":{"type":"Stack","children":["d"]},"d":{"type":"Stack","children":["c"]}}"#))?
+    assert self_loop.validate(catalogue).contains(SpecIssue.Cycle { path: ["a", "a"] })
+    assert both.validate(catalogue).contains(SpecIssue.Cycle { path: ["a", "b", "a"] })
+    assert detached.validate(catalogue).contains(SpecIssue.Cycle { path: ["c", "d", "c"] })
+}
+
+test "spec_parse SPEC-GRAPH@1 accepts repeated children and a diamond" {
+    let graph = parse_spec(spec_doc(r#"{"a":{"type":"Stack","children":["b","c","c"]},"b":{"type":"Stack","children":["d"]},"c":{"type":"Stack","children":["d"]},"d":{"type":"Text"}}"#))?
+    assert graph.validate(base_catalogue()).is_empty()
+}
+
+test "spec_parse SPEC-GRAPH@1 validates 50000 elements without recursive descent" {
+    let elements = Map.new<str, SpecElement>()
+    for i: u64 in 0..50_000 {
+        let node = SpecElement { component: "Stack" }
+        if i + 1 < 50_000 {
+            node.children.push("n${i + 1}")
+        }
+        elements.insert("n$i", node)
+    }
+    let spec = RenderSpec { title: "Long chain", version: "1", root: "n0", elements }
+    assert spec.elements.len() == 50_000
+    assert spec.validate(base_catalogue()).is_empty()
+}
+
+priv fn fan_spec(component: str, count: u64) -> RenderSpec fails { SpecError } {
+    let ids = Vec.new<str>()
+    for _i: u64 in 0..count { ids.push("b") }
+    let children = std.json.encode(ids)
+    parse_spec(spec_doc("{\"a\":{\"type\":\"$component\",\"children\":$children},\"b\":{\"type\":\"Text\"}}"))?
+}
+
+test "spec_parse SPEC-FAN@1 only Stack counts repeated layout children" {
+    let catalogue = base_catalogue()
+    assert fan_spec("Stack", 512)?.validate(catalogue).is_empty()
+    let problems = fan_spec("Stack", 513)?.validate(catalogue)
+    assert problems.len() == 1
+    assert problems[0] == SpecIssue.TooManyChildren { id: "a", count: 513, limit: 512 }
+    assert fan_spec("Text", 513)?.validate(catalogue).is_empty()
+}
