@@ -1,0 +1,263 @@
+namespace eddatui
+
+test "progress_clock PROG-EASE@1 clamped step eases once, retargets continuously and settles exactly" {
+    let bar = ProgressBar.new()
+    bar.set(11, 10, 0)
+    assert bar.fraction() == .Some(1.0)
+    assert bar.display_fraction(0) == .Some(0.0)
+    bar.set(10, 10, 100_000_000)
+    assert bar.display_fraction(125_000_000) == .Some(0.75)
+    assert bar.display_fraction(250_000_000) == .Some(1.0)
+
+    // Only total changes, then a second update halfway through the descent.
+    bar.set(10, 20, 300_000_000)
+    assert bar.display_fraction(425_000_000) == .Some(0.625)
+    bar.set(0, 20, 425_000_000)
+    assert bar.display_fraction(425_000_000) == .Some(0.625)
+    assert bar.display_fraction(550_000_000) == .Some(0.15625)
+    assert bar.display_fraction(9_000_000_000) == .Some(0.0)
+}
+
+test "progress_clock PROG-EASE@1 displayed percent has priority over labels and untouched wide neighbours" {
+    let grid = terminal.new_grid(14, 3)
+    let bar = ProgressBar.new()
+    let theme = Theme {}
+    bar.set(1, 1, 0)
+    bar.draw(mut grid, terminal.rect(0, 0, 14, 1), "Run", theme, 125_000_000)
+    bar.draw(mut grid, terminal.rect(0, 1, 8, 1), "界面", theme, 250_000_000)
+    bar.draw(mut grid, terminal.rect(0, 2, 3, 1), "Run", theme, 250_000_000)
+    let frame = capture(grid, "")
+    assert frame.row(0) == "Run: ███░  75%"
+    assert frame.row(1) == "界… 100%"
+    assert frame.row(2) == "100"
+    assert frame.cells[5].style == terminal.style_fg(theme.fg)
+
+    terminal.put_grapheme(mut grid, 0, 0, "界", terminal.style_fg(theme.accent))
+    terminal.put_grapheme(mut grid, 12, 0, "界", terminal.style_fg(theme.accent))
+    let before = capture(grid, "")
+    let clip = terminal.rect(1, 0, 12, 1)
+    terminal.push_clip(mut grid, clip)
+    bar.draw(mut grid, terminal.rect(0, 0, 14, 1), "", theme, 0)
+    assert terminal.clip_rect(grid) == clip
+    terminal.pop_clip(mut grid)
+    let after = capture(grid, "")
+    for i in [0u64, 1u64, 12u64, 13u64] { assert before.cells[i] == after.cells[i] }
+    assert after.cells[2].text == "░"
+}
+
+test "progress_clock PROG-IDLE@1 preset boundaries, loops, redraws and cancellation" {
+    let craft = Spinner.start(.EddaCraft, 5)
+    let anvil = Spinner.start(.Anvil, 5)
+    assert craft.frame(90_000_004) == "[ ]"
+    assert craft.frame(90_000_005) == "[=]"
+    assert craft.frame(90_000_006) == "[=]"
+    assert craft.frame(180_000_005) == "[≡]"
+    assert craft.frame(360_000_005) == "[ ]"
+    assert craft.frame(540_000_005) == "[=]"
+    assert anvil.frame(110_000_004) == "-"
+    assert anvil.frame(110_000_005) == "="
+    assert anvil.frame(110_000_006) == "="
+    assert anvil.frame(220_000_005) == "I"
+    assert anvil.frame(330_000_005) == "‡"
+    assert anvil.frame(440_000_005) == "-"
+    assert craft.next_wake_ns(90_000_004) == .Some(90_000_005)
+    assert anvil.next_wake_ns(110_000_005) == .Some(220_000_005)
+
+    let grid = terminal.new_grid(10, 2)
+    let theme = Theme {}
+    let bar = ProgressBar.new()
+    bar.set(3, 3, 5)
+    let now = 125_000_005u64
+    let expected = capture(grid, "")
+    for i: u64 in 0..4 {
+        terminal.clear(mut grid)
+        craft.draw(mut grid, terminal.rect(0, 0, 10, 1), "Run", theme, now)
+        bar.draw(mut grid, terminal.rect(0, 1, 10, 1), "", theme, now)
+        let frame = capture(grid, "")
+        if i == 0 { expected = frame.clone() }
+        assert frame == expected
+        assert frame.row(0) == "[=] Run"
+        assert frame.cells[0].style == terminal.style_full(theme.accent, .Default, terminal.ATTR_BOLD)
+        assert frame.cells[4].style == terminal.style_fg(theme.muted)
+        assert frame.row(1) == "███░░  75%"
+        assert craft.frame(now) == "[=]"
+        assert bar.display_fraction(now) == .Some(0.75)
+        assert craft.next_wake_ns(now) == .Some(180_000_005)
+        assert bar.next_wake_ns(now) == .Some(141_000_005)
+    }
+    craft.stop(now)
+    anvil.stop(now)
+    assert craft.frame(400_000_005) == "[=]"
+    assert craft.next_wake_ns(now) is .None && anvil.next_wake_ns(now) is .None
+    assert bar.next_wake_ns(249_999_999) == .Some(250_000_005)
+    assert bar.next_wake_ns(250_000_005) is .None
+    bar.set(0, 3, 250_000_005)
+    assert bar.next_wake_ns(250_000_005) is .Some(_)
+    bar.cancel()
+    assert bar.display_fraction(250_000_005) == .Some(0.0)
+    assert bar.next_wake_ns(250_000_005) is .None
+}
+
+test "progress_clock PROG-TASK@1 staggered work, effective completion and frozen durations" {
+    let group = ParallelProgress.new()
+    let build = group.begin("Build", 4, 100_000_000)
+    let test_id = group.begin("Test", 20, 200_000_000)
+    assert group.report(build, 2, 4, 300_000_000)
+    let now = 400_000_000u64
+    let .Some(a) = group.task(build, now) else { fail NotFound {} }
+    let .Some(b) = group.task(test_id, now) else { fail NotFound {} }
+    assert a.current == 2 && a.total == 4 && a.outcome is .None
+    assert b.current == 0 && b.total == 20
+    assert a.elapsed_ns == 300_000_000 && a.eta_ns == .Some(300_000_000)
+    assert b.elapsed_ns == 200_000_000 && b.eta_ns is .None
+    // Mean of 1/2 and 0 is 1/4. Three quarters remain at 300 ms per quarter.
+    let active = group.summary(now)
+    assert active.running == 2 && active.total == 2
+    assert active.fraction == .Some(0.25)
+    assert active.elapsed_ns == 300_000_000 && active.eta_ns == .Some(900_000_000)
+
+    assert group.finish(test_id, .Interrupted, now)
+    assert !group.report(test_id, 8, 20, now)
+    assert !group.finish(test_id, .Passed, now)
+    let interrupted = group.summary(now)
+    assert interrupted.interrupted == 1 && interrupted.running == 1
+    assert interrupted.fraction == .Some(0.75) && interrupted.eta_ns == .Some(100_000_000)
+    let lint = group.begin("Lint", 1, 500_000_000)
+    assert group.finish(lint, .Failed, 550_000_000)
+    assert group.report(build, 4, 4, 590_000_000)
+    assert group.finish(build, .Passed, 600_000_000)
+    let late = 5_000_000_000u64
+    let done = group.summary(late)
+    assert done.elapsed_ns == 500_000_000 && done.eta_ns is .None
+    assert done.running == 0 && done.total == 3
+    assert done.passed == 1 && done.failed == 1 && done.interrupted == 1
+    assert done.fraction == .Some(1.0)
+    let .Some(stopped) = group.task(test_id, late) else { fail NotFound {} }
+    assert stopped.elapsed_ns == 200_000_000 && stopped.outcome == .Some(.Interrupted)
+    assert stopped.current == 0 && stopped.eta_ns is .None
+    let .Some(failed) = group.task(lint, late) else { fail NotFound {} }
+    assert failed.elapsed_ns == 50_000_000 && failed.outcome == .Some(.Failed)
+    let .Some(passed) = group.task(build, late) else { fail NotFound {} }
+    assert passed.elapsed_ns == 500_000_000 && passed.outcome == .Some(.Passed)
+}
+
+test "progress_clock PROG-TASK@1 unknown work stays distinct from empty, zero and finished" {
+    let group = ParallelProgress.new()
+    let empty = group.summary(500)
+    assert empty.total == 0 && empty.elapsed_ns == 0
+    assert empty.fraction is .None && empty.eta_ns is .None
+    let id = group.begin("Load", 10, 500)
+    let zero = group.summary(600)
+    assert zero.fraction == .Some(0.0) && zero.eta_ns is .None
+    let other = group.begin("Discover", 0, 600)
+    assert group.report(id, 5, 10, 700)
+    assert group.report(other, 33, 0, 800)
+    let mixed = group.summary(900)
+    assert mixed.running == 2 && mixed.elapsed_ns == 400
+    assert mixed.fraction is .None && mixed.eta_ns is .None
+    let .Some(unknown) = group.task(other, 900) else { fail NotFound {} }
+    assert unknown.current == 33 && unknown.total == 0 && unknown.eta_ns is .None
+    assert group.finish(other, .Passed, 950)
+    assert group.summary(950).fraction == .Some(0.75)
+    let .Some(finished) = group.task(other, 999) else { fail NotFound {} }
+    assert finished.total == 0 && finished.outcome == .Some(.Passed)
+
+    let bar = ProgressBar.new()
+    bar.set(1, 2, 0)
+    bar.set(9, 0, 50_000_000)
+    assert bar.fraction() is .None && bar.display_fraction(70_000_000) is .None
+    assert bar.next_wake_ns(70_000_000) is .None
+    let grid = terminal.new_grid(8, 1)
+    bar.draw(mut grid, terminal.rect(0, 0, 8, 1), "Job", Theme {}, 70_000_000)
+    assert capture(grid, "").row(0) == "Jo…  --%"
+}
+
+test "progress_clock PROG-EASE@1 overall tracks report, total change, late tick and terminal outcome" {
+    let group = ParallelProgress.new()
+    assert group.display_fraction(0) is .None
+    let first = group.begin("Build", 100, 0)
+    let second = group.begin("Test", 10, 0)
+    assert group.report(first, 100, 100, 0)
+    assert group.report(second, 11, 10, 0)
+    assert group.display_fraction(0) == .Some(0.0)
+    assert group.report(second, 10, 10, 60_000_000)
+    assert group.display_fraction(125_000_000) == .Some(0.75)
+    assert group.display_fraction(250_000_000) == .Some(1.0)
+    assert group.report(second, 10, 20, 300_000_000)
+    assert group.display_fraction(425_000_000) == .Some(0.8125)
+    assert group.finish(second, .Failed, 425_000_000)
+    assert group.display_fraction(425_000_000) == .Some(0.8125)
+    assert group.display_fraction(550_000_000) == .Some(0.953125)
+    assert group.display_fraction(2_000_000_000) == .Some(1.0)
+}
+
+test "progress_clock PROG-IDLE@1 four identical group draws, settled grid, cancellation and last wake" {
+    let group = ParallelProgress.new()
+    let first = group.begin("Build", 10, 0)
+    let second = group.begin("Test", 3, 0)
+    assert group.report(first, 5, 10, 0)
+    assert group.finish(second, .Failed, 0)
+    let grid = terminal.new_grid(24, 4)
+    let theme = Theme {}
+    let area = terminal.rect(0, 0, 24, 4)
+    let now = 125_000_000u64
+    let expected = capture(grid, "")
+    for i: u64 in 0..4 {
+        terminal.clear(mut grid)
+        group.draw(mut grid, area, theme, now)
+        let frame = capture(grid, "")
+        if i == 0 { expected = frame.clone() }
+        assert frame == expected
+        assert frame.row(0) == "Overall: █████░░░░░  56%"
+        assert frame.row(1) == "1/2 done 125ms ETA 41ms"
+        assert frame.row(2) == "[run] 5/10 125ms Build"
+        assert frame.row(3) == "[err] 0ms Test"
+        assert frame.cells[72].style == terminal.style_fg(theme.error)
+        assert group.display_fraction(now) == .Some(0.5625)
+        assert group.summary(now).running == 1
+        assert group.next_wake_ns(now) == .Some(141_000_000)
+    }
+    assert group.finish(first, .Passed, now)
+    assert group.next_wake_ns(374_999_999) == .Some(375_000_000)
+    assert group.next_wake_ns(375_000_000) is .None
+    group.draw(mut grid, area, theme, 375_000_000)
+    let settled = capture(grid, "")
+    assert settled.row(0) == "Overall: ██████████ 100%"
+    assert settled.row(1) == "2/2 done 125ms ETA --"
+    assert settled.row(2) == "[ok] 125ms Build"
+    group.draw(mut grid, area, theme, 400_000_000)
+    assert capture(grid, "") == settled
+
+    let third = group.begin("Pack", 2, 500_000_000)
+    assert group.next_wake_ns(500_000_000) is .Some(_)
+    group.cancel(550_000_000)
+    assert group.next_wake_ns(550_000_000) is .None
+    assert group.display_fraction(550_000_000) == .Some(1.0)
+    let .Some(pack) = group.task(third, 900_000_000) else { fail NotFound {} }
+    assert pack.outcome == .Some(.Interrupted) && pack.elapsed_ns == 50_000_000
+}
+
+test "progress_clock PROG-IDLE@1 the final representable tick settles without wrapping a wake" {
+    let last = 0xffff_ffff_ffff_ffffu64
+    let bar = ProgressBar.new()
+    let spinner = Spinner.start(.Anvil, last - 5)
+    bar.set(1, 2, last - 5)
+    assert spinner.next_wake_ns(last - 1) == .Some(last)
+    assert bar.next_wake_ns(last - 1) == .Some(last)
+    assert spinner.next_wake_ns(last) is .None
+    assert bar.next_wake_ns(last) is .None
+    assert bar.display_fraction(last) == .Some(0.5)
+}
+
+test "progress_clock PROG-TASK@1 ETA rounds at nanosecond precision and rejects overflow" {
+    let group = ParallelProgress.new()
+    let id = group.begin("Export", 5, 0)
+    assert group.report(id, 4, 5, 200_000_000)
+    let .Some(active) = group.task(id, 400_000_000) else { fail NotFound {} }
+    assert active.eta_ns == .Some(100_000_000)
+    assert group.summary(400_000_000).eta_ns == .Some(100_000_000)
+    assert group.report(id, 1, 5, 500_000_000)
+    let late = 0xffff_ffff_ffff_ffffu64
+    let .Some(slow) = group.task(id, late) else { fail NotFound {} }
+    assert slow.eta_ns is .None && group.summary(late).eta_ns is .None
+}

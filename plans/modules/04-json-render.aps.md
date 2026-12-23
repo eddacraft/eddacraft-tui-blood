@@ -58,4 +58,7 @@ The public [JSON fixtures](https://github.com/eddacraft/eddacraft-tui/tree/694ef
 - **Expected Outcome:** Implement Stack, Grid, Card, Separator, Heading, Text, Badge, StatusBadge, Alert, Progress, MetricCard and Table. Add line, bar and sparkline charts and mark HeatMap explicitly as a placeholder. Collapse grids and drop table columns predictably.
 - **Validation:** `blood test -k catalogue_frames` compares styled cells for the public templates and synthetic charts. Exercise widths 99, 100, 159 and 160, zero-height areas, missing props and clipped tables. Track placeholders separately from implemented renderers.
 - **Dependencies:** SPEC-003, QUAL-001
-- **Status:** Ready
+- Verification mapping: plans/verification/SPEC-004.md
+- **Files:** pkg/eddatui/spec*.blood, pkg/eddatui/{table,nav_tests}.blood, docs/{catalogue,navigation}.md
+- **Evidence:** Run catalogue_frames for the [three public templates](../../tests/fixtures/json_render) at four breakpoint widths and at 80×24, full and clipped tables, plot cells and an explicit HeatMap placeholder. Run data_navigation to check column boundaries in the interactive widget too.
+- **Status:** In Progress

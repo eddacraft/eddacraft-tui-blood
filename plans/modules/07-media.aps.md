@@ -46,4 +46,5 @@ Large text, text-mode image fallback and a separate evaluation of outbound graph
 - **Expected Outcome:** Implement the transports selected after the probe. Reuse a negotiated capability result, respect overlay clipping and remove obsolete placements when resizing or leaving a screen. Keep the text fallback available.
 - **Validation:** `blood test -k image_transport` compares outbound sequences with fixtures. Repeat display, cover, resize and exit on each claimed terminal. A failed transport must fall back without corrupting the next frame.
 - **Dependencies:** MEDIA-002, KIT-001
-- **Status:** Draft
+- **Decision:** The [Linux checkerboard probe](../../docs/image-probe.md) supports an opt-in Kitty graphics experiment on direct WezTerm with per-image cleanup. Require live recovery from interrupted writes before any support claim. Retain the cell fallback everywhere else.
+- **Status:** Ready

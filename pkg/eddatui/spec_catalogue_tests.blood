@@ -1,0 +1,428 @@
+namespace eddatui
+
+test "catalogue_frames CAT-SIZE@1 classify the local width and retain leading columns" {
+    assert spec_breakpoint(99) == SpecBreakpoint.Narrow
+    assert spec_breakpoint(100) == SpecBreakpoint.Medium
+    assert spec_breakpoint(159) == SpecBreakpoint.Medium
+    assert spec_breakpoint(160) == SpecBreakpoint.Wide
+    assert spec_table_columns(0, 3) == 1
+    assert spec_table_columns(1, 3) == 1
+    assert spec_table_columns(23, 3) == 1
+    assert spec_table_columns(24, 3) == 2
+    assert spec_table_columns(100, 3) == 3
+    assert spec_table_columns(100, 0) == 0
+}
+
+priv fn catalogue_draw(spec: RenderSpec, mut grid: terminal.Grid, area: SpecArea) -> u64 {
+    let registry = spec_registry<u64>()
+    let state = 0u64
+    registry.render(spec, .Null, mut state, mut grid, area)
+}
+
+priv fn catalogue_cell(frame: Frame, x: u64, y: u64, text: str, ink: terminal.Color) {
+    let i = y * frame.cols + x
+    assert frame.cells[i].text == text
+    assert frame.cells[i].style == terminal.style_fg(ink)
+}
+
+test "catalogue_frames CAT-BASE@1 stacks divide both axes and honour gap tokens" {
+    let spec = parse_spec(spec_doc(r#"{
+        "a":{"type":"Stack","props":{"gap":"lg"},"children":["h","s"]},
+        "h":{"type":"Stack","props":{"direction":"horizontal","gap":"md"},"children":["m","t"]},
+        "m":{"type":"MetricCard","props":{"label":"Wind","value":12}},
+        "t":{"type":"Text","props":{"children":"North"}},
+        "s":{"type":"StatusBadge","props":{"status":"pass","label":"Calm"}}
+    }"#))?
+    let grid = terminal.new_grid(21, 4)
+    assert catalogue_draw(spec, mut grid, SpecArea { width: 21, height: 4 }) == 5
+    let frame = capture(grid, "")
+    assert frame.row(0) == "Wind  12   North"
+    assert frame.row(1) == "" && frame.row(2) == ""
+    assert frame.row(3) == "[pass] Calm"
+    catalogue_cell(frame, 6, 0, "1", Theme {}.accent)
+    catalogue_cell(frame, 11, 0, "N", Theme {}.fg)
+    catalogue_cell(frame, 7, 3, "C", Theme {}.success)
+}
+
+test "catalogue_frames CAT-SIZE@1 CAT-BASE@1 grid reflows at the local width on resize" {
+    let spec = parse_spec(spec_doc(r#"{
+        "a":{"type":"Grid","props":{"columns":2},"children":["b","c","d"]},
+        "b":{"type":"Text","props":{"children":"First"}},
+        "c":{"type":"Text","props":{"children":"Second"}},
+        "d":{"type":"MetricCard","props":{"label":"Last","value":3}}
+    }"#))?
+    let grid = terminal.new_grid(180, 8)
+    let widths: Vec<u64> = [160, 99, 100, 159]
+    for i: u64 in 0..widths.len() {
+        terminal.clear(mut grid)
+        let area = SpecArea { x: 3, y: 1, width: widths[i], height: 6 }
+        assert catalogue_draw(spec, mut grid, area) == 4
+        let frame = capture(grid, "")
+        catalogue_cell(frame, 3, 1, "F", Theme {}.fg)
+        if widths[i] == 99 {
+            catalogue_cell(frame, 3, 3, "S", Theme {}.fg)
+            catalogue_cell(frame, 3, 5, "L", Theme {}.accent)
+        } else {
+            let x = if widths[i] == 100 { 53u64 } else { 83u64 }
+            catalogue_cell(frame, x, 1, "S", Theme {}.fg)
+            catalogue_cell(frame, 3, 4, "L", Theme {}.accent)
+        }
+    }
+}
+
+priv fn catalogue_outside(before: Frame, after: Frame, area: SpecArea) {
+    for y: u64 in 0..before.rows {
+        for x: u64 in 0..before.cols {
+            if x < area.x || x >= area.x + area.width || y < area.y || y >= area.y + area.height {
+                let i = y * before.cols + x
+                assert after.cells[i] == before.cells[i]
+            }
+        }
+    }
+}
+
+test "catalogue_frames CAT-SIZE@1 tables protect wide neighbours at both clip edges and omit extra rows" {
+    let spec = parse_spec(spec_doc(r#"{
+        "a":{"type":"Table","props":{"columns":["ABCDEFGHIJK界","Value","Extra"],"rows":[["界","987654321012","X"],["clipped"]]}}
+    }"#))?
+    let grid = terminal.new_grid(30, 4)
+    let style = terminal.style_fg(terminal.ansi(1))
+    terminal.fill_rect(mut grid, terminal.rect(0, 0, 30, 4), std.text.Char(35), style)
+    let _ = terminal.put_str(mut grid, 2, 1, "界", style)
+    let _ = terminal.put_str(mut grid, 26, 2, "界", style)
+    let before = capture(grid, "")
+    let area = SpecArea { x: 3, y: 1, width: 24, height: 2 }
+    assert catalogue_draw(spec, mut grid, area) == 1
+    let frame = capture(grid, "")
+    catalogue_outside(before, frame, area)
+    catalogue_cell(frame, 4, 1, "B", Theme {}.info)
+    catalogue_cell(frame, 15, 1, "V", Theme {}.info)
+    catalogue_cell(frame, 3, 2, "界", Theme {}.fg)
+    catalogue_cell(frame, 25, 2, "1", Theme {}.fg)
+    assert frame.cells[44] == before.cells[44]
+    assert frame.cells[33].width == 0 && frame.cells[86].width == 2
+}
+
+test "catalogue_frames CAT-BASE@1 card title and border contain a heading, separator, badge and muted text" {
+    let spec = parse_spec(spec_doc(r#"{
+        "a":{"type":"Card","props":{"title":"Wind"},"children":["h","s","b","t"]},
+        "h":{"type":"Heading","props":{"children":"Outlook"}},
+        "s":{"type":"Separator"},
+        "b":{"type":"Badge","props":{"variant":"destructive","children":"Gusts"}},
+        "t":{"type":"Text","props":{"variant":"muted","children":"10 km/h"}}
+    }"#))?
+    let grid = terminal.new_grid(16, 8)
+    let area = SpecArea { x: 2, y: 1, width: 12, height: 6 }
+    assert catalogue_draw(spec, mut grid, area) == 5
+    let frame = capture(grid, "")
+    assert frame.row(1) == "  ╭Wind──────╮"
+    assert frame.row(2) == "  │Outlook   │"
+    assert frame.row(3) == "  │──────────│"
+    assert frame.row(4) == "  │ Gusts    │"
+    assert frame.row(5) == "  │10 km/h   │"
+    assert frame.row(6) == "  ╰──────────╯"
+    catalogue_cell(frame, 2, 1, "╭", Theme {}.muted)
+    assert frame.cells[35].style == terminal.style_full(Theme {}.accent, .Default, terminal.ATTR_BOLD)
+    catalogue_cell(frame, 7, 3, "─", Theme {}.muted)
+    catalogue_cell(frame, 4, 4, "G", Theme {}.error)
+    catalogue_cell(frame, 3, 5, "1", Theme {}.muted)
+}
+
+test "catalogue_frames CAT-BASE@1 alert uses severity and wraps the dashboard message inside its border" {
+    let spec = parse_spec(spec_doc(r#"{
+        "a":{"type":"Alert","props":{"title":"Road","message":"Rain later. Stay dry.","type":"warning"}}
+    }"#))?
+    let grid = terminal.new_grid(13, 4)
+    assert catalogue_draw(spec, mut grid, SpecArea { width: 13, height: 4 }) == 1
+    let frame = capture(grid, "")
+    assert frame.row(0) == "╭Road───────╮"
+    assert frame.row(1) == "│Rain later.│"
+    assert frame.row(2) == "│Stay dry.  │"
+    catalogue_cell(frame, 1, 0, "R", Theme {}.warning)
+    catalogue_cell(frame, 1, 2, "S", Theme {}.fg)
+    catalogue_cell(frame, 12, 3, "╯", Theme {}.warning)
+}
+
+test "catalogue_frames CAT-BASE@1 CAT-SIZE@1 progress scales finite inputs and defaults malformed props" {
+    let spec = parse_spec(spec_doc(r#"{
+        "a":{"type":"Stack","children":["b","c","d","e"]},
+        "b":{"type":"Progress","props":{"value":1.5,"max":4,"label":"Rain"}},
+        "c":{"type":"Progress","props":{"value":"bad","max":null}},
+        "d":{"type":"Progress","props":{"value":-2}},
+        "e":{"type":"Progress","props":{"value":115,"max":0}}
+    }"#))?
+    let grid = terminal.new_grid(8, 8)
+    assert catalogue_draw(spec, mut grid, SpecArea { width: 8, height: 8 }) == 5
+    let frame = capture(grid, "")
+    assert frame.row(0) == "███░░░░░" && frame.row(1) == "Rain"
+    catalogue_cell(frame, 2, 0, "█", Theme {}.accent)
+    catalogue_cell(frame, 3, 0, "░", Theme {}.muted)
+    assert frame.row(2) == "░░░░░░░░" && frame.row(3) == "0%"
+    assert frame.row(4) == "░░░░░░░░" && frame.row(5) == "0%"
+    assert frame.row(6) == "████████" && frame.row(7) == "100%"
+}
+
+priv fn catalogue_template(spec: RenderSpec, width: u64) -> Frame {
+    let grid = terminal.new_grid(width, 96)
+    let registry = spec_registry<u64>()
+    let area = SpecArea { width, height: 96 }
+    let state = 0u64
+    assert registry.validate(spec).is_empty()
+    assert registry.render(spec, .Null, mut state, mut grid, area) == spec.elements.len()
+    let frame = capture(grid, "")
+    terminal.clear(mut grid)
+    assert registry.render(spec, .Null, mut state, mut grid, area) == spec.elements.len()
+    assert capture(grid, "") == frame
+    for y: u64 in 0..frame.rows {
+        assert !frame.row(y).contains("not available")
+        assert !frame.row(y).contains("placeholder")
+    }
+    frame
+}
+
+test "catalogue_frames CAT-BASE@1 three public dashboards repeat styled cells at all four widths" {
+    provide { std.sys.Host } {
+        let dir = "tests/fixtures/json_render/"
+        let architecture = parse_spec(std.sys.Fs.read_text("${dir}architecture-health.dashboard.json")?)?
+        let gate = parse_spec(std.sys.Fs.read_text("${dir}gate-summary.dashboard.json")?)?
+        let watch = parse_spec(std.sys.Fs.read_text("${dir}watch-session.dashboard.json")?)?
+        let widths: Vec<u64> = [99, 100, 159, 160]
+        let theme = Theme {}
+        for i: u64 in 0..widths.len() {
+            let width = widths[i]
+            let health = catalogue_template(architecture, width)
+            assert health.row(0).contains("Architecture Health")
+            assert health.row(0).contains("Health Score  81 ▲")
+            catalogue_cell(health, width / 2 + 18, 0, "▲", theme.success)
+            assert health.row(17).contains("Errors  2 ▼")
+            assert health.row(50) == "Boundary Violations"
+            assert health.row(57).contains("Severity")
+            assert health.row(89).contains("FAIL") && health.row(89).contains("Layer isolation")
+
+            let checks = catalogue_template(gate, width)
+            assert checks.row(0).contains("Gate Run Summary")
+            assert checks.row(0).contains("[pass] Gate: PASSED")
+            assert checks.row(20).contains("Checks Run  7")
+            assert checks.row(69).contains("Message") && checks.row(70).contains("No lint errors")
+            assert checks.row(85).contains("Test coverage nearing threshold")
+            catalogue_cell(checks, 0, 85, "╭", theme.warning)
+
+            let events = catalogue_template(watch, width)
+            assert events.row(0).contains("Watch Session") && events.row(0).contains("Watching: running")
+            assert events.row(17).contains("Files Watched  342")
+            assert events.row(50).contains("Current Check")
+            catalogue_cell(events, 1, 51, "█", theme.accent)
+            assert events.row(52).contains("Checks complete: 6 of 7")
+            assert events.row(57).contains("Running: architecture")
+            assert events.row(89).contains("Timestamp") && events.row(90).contains("14:32:08")
+        }
+    }
+}
+
+test "catalogue_frames CAT-SIZE@1 drop only trailing columns, skip empty areas and degrade malformed cells" {
+    let spec = parse_spec(spec_doc(r#"{
+        "a":{"type":"Table","props":{"columns":["A","B","C"],"rows":[[1,"二",true],null]}}
+    }"#))?
+    let grid = terminal.new_grid(64, 5)
+    let before = capture(grid, "")
+    assert catalogue_draw(spec, mut grid, SpecArea { width: 0, height: 4 }) == 0
+    assert catalogue_draw(spec, mut grid, SpecArea { width: 16, height: 0 }) == 0
+    assert capture(grid, "") == before
+    let widths: Vec<u64> = [1,23,24,60]
+    for i: u64 in 0..widths.len() {
+        terminal.clear(mut grid)
+        let area = SpecArea { x: 1, y: 1, width: widths[i], height: 3 }
+        assert catalogue_draw(spec, mut grid, area) == 1
+        let frame = capture(grid, "")
+        catalogue_outside(before, frame, area)
+        catalogue_cell(frame, 1, 1, "A", Theme {}.info)
+        catalogue_cell(frame, 1, 2, "1", Theme {}.fg)
+        catalogue_cell(frame, 1, 3, "—", Theme {}.fg)
+        if widths[i] < 24 {
+            assert frame.row(1) == " A" && frame.row(2) == " 1"
+        } else if widths[i] == 24 {
+            assert frame.row(1) == " A           B" && frame.row(2) == " 1           二"
+        } else {
+            catalogue_cell(frame, 21, 2, "二", Theme {}.fg)
+            catalogue_cell(frame, 41, 1, "C", Theme {}.info)
+            catalogue_cell(frame, 41, 2, "t", Theme {}.fg)
+        }
+    }
+    let malformed = parse_spec(spec_doc(r#"{
+        "a":{"type":"Stack","children":["h","b","t","s","m","n"]},
+        "h":{"type":"Heading"},"b":{"type":"Badge","props":{"label":{}}},
+        "t":{"type":"Text","props":{"children":[]}},"s":{"type":"StatusBadge"},
+        "m":{"type":"MetricCard"},"n":{"type":"Table","props":{"columns":"bad","rows":[[1]]}}
+    }"#))?
+    let bad_grid = terminal.new_grid(12, 6)
+    assert catalogue_draw(malformed, mut bad_grid, SpecArea { width: 12, height: 6 }) == 7
+    let bad = capture(bad_grid, "")
+    assert bad.row(0) == "—" && bad.row(1) == " —" && bad.row(2) == "—"
+    assert bad.row(3) == "[—] —" && bad.row(4) == "—  —" && bad.row(5) == ""
+}
+
+test "catalogue_frames CAT-BASE@1 muted text wraps over whole cells and status aliases share colours" {
+    let spec = parse_spec(spec_doc(r#"{
+        "a":{"type":"Stack","children":["t","s"]},
+        "t":{"type":"Text","props":{"children":"South coast warning","variant":"muted"}},
+        "s":{"type":"StatusBadge","props":{"status":"warning","label":"!"}}
+    }"#))?
+    let grid = terminal.new_grid(11, 4)
+    assert catalogue_draw(spec, mut grid, SpecArea { width: 11, height: 4 }) == 3
+    let frame = capture(grid, "")
+    assert frame.row(0) == "South coast" && frame.row(1) == "warning"
+    catalogue_cell(frame, 0, 1, "w", Theme {}.muted)
+    catalogue_cell(frame, 10, 2, "!", Theme {}.warning)
+}
+
+test "catalogue_frames CAT-CHART@1 HeatMap is reserved, explicit and distinct from an unknown type" {
+    let spec = parse_spec(spec_doc(r#"{
+        "a":{"type":"Stack","children":["h","u"]},
+        "h":{"type":"HeatMap","children":["u"]},"u":{"type":"Unknown"}
+    }"#))?
+    let registry = spec_registry<Recording>()
+    let handler = SpecComponent<Recording> { paint: record_paint, layout: record_layout }
+    assert !registry.register("HeatMap", handler)
+    let issues = registry.validate(spec)
+    assert issues.len() == 1
+    assert issues[0] == SpecIssue.UnknownComponent { id: "u", component: "Unknown" }
+    let log = Recording {}
+    let grid = terminal.new_grid(40, 2)
+    assert registry.render(spec, .Null, mut log, mut grid, SpecArea { width: 40, height: 2 }) == 3
+    let frame = capture(grid, "")
+    assert frame.row(0) == "[HeatMap: placeholder]"
+    assert frame.row(1) == "[Unknown: not available in terminal]"
+    catalogue_cell(frame, 1, 0, "H", Theme {}.muted)
+}
+
+priv fn catalogue_chart(kind: str, data: str, width: u64, height: u64) -> Frame fails { SpecError, std.json.Bad } {
+    let spec = parse_spec(spec_doc(r#"{
+        "a":{"type":"Kind","props":{"data":{"$data":"observations"}},"children":["b"]},
+        "b":{"type":"Text","props":{"children":"should be skipped"}}
+    }"#.replace("Kind", kind)))?
+    let registry = spec_registry<Recording>()
+    assert registry.validate(spec).is_empty()
+    assert !registry.register(kind, SpecComponent<Recording> { paint: record_paint, layout: record_layout })
+    let readings = std.json.Value.parse("{\"observations\":$data}")?
+    let grid = terminal.new_grid(width + 4, height + 2)
+    let area = SpecArea { x: 2, y: 1, width, height }
+    let before = capture(grid, "")
+    let log = Recording {}
+    assert registry.render(spec, readings, mut log, mut grid, area) == 1
+    let frame = capture(grid, "")
+    catalogue_outside(before, frame, area)
+    frame
+}
+
+test "catalogue_frames CAT-CHART@1 line joins signed samples, centres flat data and clips narrow plots" {
+    let frame = catalogue_chart("LineChart", "[-2,2,null,-2]", 5, 3)?
+    let ink = Theme {}.info
+    catalogue_cell(frame, 2, 3, "●", ink)
+    catalogue_cell(frame, 3, 2, "╱", ink)
+    catalogue_cell(frame, 4, 1, "●", ink)
+    catalogue_cell(frame, 5, 2, "╲", ink)
+    catalogue_cell(frame, 6, 3, "●", ink)
+    assert frame.row(3) == "  ●   ●"
+    let flat = catalogue_chart("LineChart", "[5,5]", 5, 3)?
+    assert flat.row(1) == "" && flat.row(3) == ""
+    catalogue_cell(flat, 4, 2, "─", ink)
+    let empty = catalogue_chart("LineChart", "[]", 2, 2)?
+    assert empty.row(1) == "" && empty.row(2) == ""
+    let narrow = catalogue_chart("LineChart", "[3,0,8]", 1, 1)?
+    catalogue_cell(narrow, 2, 1, "●", ink)
+}
+
+test "catalogue_frames CAT-SIZE@1 keep metrics, progress and the first table row visible at 80 by 24" {
+    provide { std.sys.Host } {
+        let dir = "tests/fixtures/json_render/"
+        let architecture = parse_spec(std.sys.Fs.read_text("${dir}architecture-health.dashboard.json")?)?
+        let gate = parse_spec(std.sys.Fs.read_text("${dir}gate-summary.dashboard.json")?)?
+        let watch = parse_spec(std.sys.Fs.read_text("${dir}watch-session.dashboard.json")?)?
+        let grid = terminal.new_grid(80, 24)
+        let area = SpecArea { width: 80, height: 24 }
+        let _ = catalogue_draw(architecture, mut grid, area)
+        let health = capture(grid, "")
+        assert health.row(7).contains("Total Violations  10")
+        assert health.row(15).contains("anvil-archive")
+        terminal.clear(mut grid)
+        let _ = catalogue_draw(gate, mut grid, area)
+        let checks = capture(grid, "")
+        assert checks.row(8).contains("Gate Duration (s)  42")
+        assert checks.row(18).contains("lint")
+        terminal.clear(mut grid)
+        let _ = catalogue_draw(watch, mut grid, area)
+        let events = capture(grid, "")
+        assert events.row(7).contains("Last Check Result  pass")
+        catalogue_cell(events, 1, 13, "█", Theme {}.accent)
+        assert events.row(14).contains("Running: architecture")
+        assert events.row(23).contains("14:32:08")
+    }
+}
+
+test "catalogue_frames CAT-CHART@1 bars use a zero baseline, bounded labels and three-cell columns" {
+    let frame = catalogue_chart("BarChart", r#"[1,{"label":"P\u0007eak","value":4},2]"#, 11, 5)?
+    let ink = Theme {}.info
+    catalogue_cell(frame, 2, 4, "█", ink)
+    catalogue_cell(frame, 6, 1, "█", ink)
+    catalogue_cell(frame, 12, 3, "█", ink)
+    catalogue_cell(frame, 6, 5, "P", Theme {}.fg)
+    assert frame.row(1) == "      ███"
+    assert frame.row(3) == "      ███ ███"
+    assert frame.row(4) == "  ███ ███ ███"
+    assert frame.row(5) == "      Pea"
+    let flat = catalogue_chart("BarChart", "[2,2]", 7, 2)?
+    assert flat.row(1) == "  ███ ███" && flat.row(2) == flat.row(1)
+    let empty = catalogue_chart("BarChart", "[]", 2, 1)?
+    assert empty.row(1) == ""
+    let zeros = catalogue_chart("BarChart", "[-2,0]", 7, 1)?
+    assert zeros.row(1) == ""
+    let narrow = catalogue_chart("BarChart", "[4,2]", 1, 1)?
+    catalogue_cell(narrow, 2, 1, "█", ink)
+}
+
+test "catalogue_frames CAT-CHART@1 sparklines use fractional blocks in one column per sample" {
+    let frame = catalogue_chart("SparklineChart", "[1,4,2,0,-1]", 5, 1)?
+    let ink = Theme {}.info
+    assert frame.row(1) == "  ▂█▄"
+    catalogue_cell(frame, 2, 1, "▂", ink)
+    catalogue_cell(frame, 3, 1, "█", ink)
+    catalogue_cell(frame, 4, 1, "▄", ink)
+    let flat = catalogue_chart("SparklineChart", "[2,2]", 3, 2)?
+    assert flat.row(1) == "  ██" && flat.row(2) == flat.row(1)
+    let empty = catalogue_chart("SparklineChart", "[]", 2, 1)?
+    assert empty.row(1) == ""
+    let zeros = catalogue_chart("SparklineChart", "[0,0]", 2, 1)?
+    assert zeros.row(1) == ""
+    let narrow = catalogue_chart("SparklineChart", "[0.5,1]", 1, 1)?
+    catalogue_cell(narrow, 2, 1, "▄", ink)
+}
+
+test "catalogue_frames CAT-SIZE@1 a gutter separates long headers and readings without moving column starts" {
+    let spec = parse_spec(spec_doc(r#"{
+        "a":{"type":"Table","props":{
+            "columns":["abcdefghijkl","Second","Last"],
+            "rows":[["1234567890界","package/path/to/file","123456789012"]]
+        }}
+    }"#))?
+    let grid = terminal.new_grid(36, 2)
+    assert catalogue_draw(spec, mut grid, SpecArea { width: 36, height: 2 }) == 1
+    let frame = capture(grid, "")
+    assert frame.row(0) == "abcdefghijk Second      Last"
+    assert frame.row(1) == "1234567890  package/pat 123456789012"
+    catalogue_cell(frame, 12, 1, "p", Theme {}.fg)
+    catalogue_cell(frame, 35, 1, "2", Theme {}.fg)
+}
+
+test "catalogue_frames CAT-CHART@1 line titles stay above steep segments with extreme endpoints" {
+    let spec = parse_spec(spec_doc(r#"{
+        "a":{"type":"LineChart","props":{"title":"A\u0007B","data":[-1e308,1e308]}}
+    }"#))?
+    let grid = terminal.new_grid(2, 5)
+    assert catalogue_draw(spec, mut grid, SpecArea { width: 2, height: 5 }) == 1
+    let frame = capture(grid, "")
+    assert frame.row(0) == "AB"
+    catalogue_cell(frame, 1, 1, "●", Theme {}.info)
+    catalogue_cell(frame, 1, 2, "│", Theme {}.info)
+    catalogue_cell(frame, 0, 3, "│", Theme {}.info)
+    catalogue_cell(frame, 0, 4, "●", Theme {}.info)
+}

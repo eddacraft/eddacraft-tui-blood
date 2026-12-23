@@ -14,11 +14,26 @@ priv struct Builtin {
 
 pub fn spec_registry<S: std.Storable>() -> SpecRegistry<S> {
     let builtins = Map.new<str, Builtin>()
+    builtins.insert("Stack", Builtin { paint: catalogue_no_paint, layout: catalogue_stack })
+    builtins.insert("Grid", Builtin { paint: catalogue_no_paint, layout: catalogue_grid })
+    builtins.insert("Card", Builtin { paint: catalogue_paint_card, layout: catalogue_card })
+    builtins.insert("Separator", Builtin { paint: catalogue_separator, layout: leaf_layout })
+    builtins.insert("Heading", Builtin { paint: catalogue_heading, layout: leaf_layout })
+    builtins.insert("Badge", Builtin { paint: catalogue_badge, layout: leaf_layout })
+    builtins.insert("Alert", Builtin { paint: catalogue_alert, layout: leaf_layout })
+    builtins.insert("Progress", Builtin { paint: catalogue_progress, layout: leaf_layout })
     builtins.insert("Text", Builtin { paint: paint_text, layout: leaf_layout })
     builtins.insert("StatusBadge", Builtin { paint: paint_status, layout: leaf_layout })
     builtins.insert("MetricCard", Builtin { paint: paint_metric, layout: leaf_layout })
     builtins.insert("Table", Builtin { paint: paint_table, layout: leaf_layout })
-    SpecRegistry<S> { names: base_catalogue(), components: Map.new<str, SpecComponent<S>>(), builtins }
+    builtins.insert("LineChart", Builtin { paint: catalogue_plot_line, layout: leaf_layout })
+    builtins.insert("BarChart", Builtin { paint: catalogue_bars, layout: leaf_layout })
+    builtins.insert("SparklineChart", Builtin { paint: catalogue_sparkline, layout: leaf_layout })
+    builtins.insert("HeatMap", Builtin { paint: catalogue_heatmap, layout: leaf_layout })
+    let names = Set.new<str>()
+    let keys = builtins.keys_view()
+    for i: u64 in 0..keys.len { let _ = names.insert(keys[i].clone()) }
+    SpecRegistry<S> { names, components: Map.new<str, SpecComponent<S>>(), builtins }
 }
 
 /// A collision with any reserved or previously registered name leaves the first binding intact.

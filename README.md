@@ -61,6 +61,10 @@ The graph probe adds Mermaid as an example dependency. Tests alone use
 
 ## Build a screen
 
+- [Animate progress](docs/progress.md) for a single task or a group
+  with a caller-supplied clock.
+- [Render a responsive dashboard](docs/catalogue.md) with the built-in
+  components and charts. HeatMap is a placeholder.
 - [Build a form](docs/forms.md) with keyboard focus, modal dialogs and
   a searchable command palette.
 - [Browse a table, tree or log](docs/navigation.md) while keeping
@@ -131,6 +135,12 @@ blood test -k event_trace
 blood test -k windows_fallback
 blood test -k streaming_replay
 blood test -k runner_contract
+blood test -k banner_cells
+blood test -k image_fallback
+blood test -k form_focus
+blood test -k data_navigation
+blood test -k progress_clock
+blood test -k catalogue_frames
 python3 tests/consumer.py
 ```
 

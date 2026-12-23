@@ -79,6 +79,11 @@ pub fn DataTable.sort(mut t: DataTable, column: u64, direction: SortDirection) -
     true
 }
 
+// Keep column starts fixed and leave a gap when the column has space.
+priv fn table_text_width(width: u64, col: u64, cols: u64) -> u64 {
+    if col + 1 < cols && width > 1 { width - 1 } else { width }
+}
+
 /// The first row is the header. Return the number of painted body rows.
 pub fn DataTable.draw(t: DataTable, mut grid: terminal.Grid, request: ui.tokens.Area, theme: Theme, depth: ColourDepth) -> u64 {
     let area = pane_bounds(grid, request)
@@ -96,14 +101,14 @@ pub fn DataTable.draw(t: DataTable, mut grid: terminal.Grid, request: ui.tokens.
             for col: u64 in 0..cols {
                 let title = terminal.sanitize(t.headers[col])
                 if t.sort_column == .Some(col) { title.push(if t.direction == .Asc { " ▲" } else { " ▼" }) }
-                let _ = terminal.put_str_clipped(mut grid, area.x.to_u64() + col * width, y, width, title, head)
+                let _ = terminal.put_str_clipped(mut grid, area.x.to_u64() + col * width, y, table_text_width(width, col, cols), title, head)
             }
         } else if first + row - 1 < t.visible_count() {
             let i = first + row - 1
             let style = nav_style(theme, depth, i == t.nav.cursor, theme.fg)
             for col: u64 in 0..cols {
                 let text = terminal.sanitize(t.rows[t.nav.order[i]].cells[col])
-                let _ = terminal.put_str_clipped(mut grid, area.x.to_u64() + col * width, y, width, text, style)
+                let _ = terminal.put_str_clipped(mut grid, area.x.to_u64() + col * width, y, table_text_width(width, col, cols), text, style)
             }
             painted += 1
         }

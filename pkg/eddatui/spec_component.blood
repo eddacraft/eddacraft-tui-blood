@@ -9,23 +9,47 @@ priv fn field_text(props: std.json.Value, key: str) -> str {
     display_value(value)
 }
 
+// Preserve glyphs that straddle a table column, component or parent clip.
+// Keep the original text origin so clipping never shifts the remaining cells.
+priv fn catalogue_line(mut grid: terminal.Grid, x: u64, y: u64, width: u64, text: str, style: terminal.Style) {
+    let span = terminal.rect(x, y, width, 1)
+    let safe = intact_span(grid, span)
+    if safe.is_empty() { return }
+    if safe != span { terminal.push_clip(mut grid, safe) }
+    let _ = terminal.put_str_clipped(mut grid, x, y, width, text, style)
+    if safe != span { terminal.pop_clip(mut grid) }
+}
+
 priv fn paint_text(props: std.json.Value, area: SpecArea, mut grid: terminal.Grid) {
-    let _ = terminal.put_str_clipped(mut grid, area.x, area.y, area.width, field_text(props, "children"), terminal.style_fg(Theme {}.fg))
+    let ink = if field_text(props, "variant") == "muted" { Theme {}.muted } else { Theme {}.fg }
+    catalogue_paragraph(mut grid, area, field_text(props, "children"), ink)
 }
 
 priv fn paint_status(props: std.json.Value, area: SpecArea, mut grid: terminal.Grid) {
     let status = field_text(props, "status")
     let label = field_text(props, "label")
     let theme = Theme {}
-    let ink = if status == "warn" { theme.warning } else if status == "fail" { theme.error }
-        else if status == "pass" { theme.success } else { theme.info }
-    let _ = terminal.put_str_clipped(mut grid, area.x, area.y, area.width, "[$status] $label", terminal.style_fg(ink))
+    let ink = if status == "warn" || status == "warning" { theme.warning }
+        else if status == "fail" || status == "error" { theme.error }
+        else if status == "pass" || status == "success" || status == "ok" { theme.success }
+        else if status == "unknown" || status == "skip" || status == "skipped" { theme.muted }
+        else { theme.info }
+    catalogue_line(mut grid, area.x, area.y, area.width, "[$status] $label", terminal.style_fg(ink))
 }
 
 priv fn paint_metric(props: std.json.Value, area: SpecArea, mut grid: terminal.Grid) {
     let label = field_text(props, "label")
     let value = field_text(props, "value")
-    let _ = terminal.put_str_clipped(mut grid, area.x, area.y, area.width, "$label  $value", terminal.style_fg(Theme {}.accent))
+    let line = "$label  $value"
+    let theme = Theme {}
+    catalogue_line(mut grid, area.x, area.y, area.width, line, terminal.style_fg(theme.accent))
+    let trend = field_text(props, "trend")
+    let arrow = if trend == "up" { "▲" } else if trend == "down" { "▼" } else if trend == "flat" { "▬" } else { return }
+    let ink = if trend == "up" { theme.success } else if trend == "down" { theme.error } else { theme.muted }
+    let offset = ui.tokens.str_width_with(line, grid.width_method)
+    if offset < area.width {
+        catalogue_line(mut grid, area.x + offset, area.y, area.width - offset, " $arrow", terminal.style_fg(ink))
+    }
 }
 
 priv fn table_line(mut grid: terminal.Grid, area: SpecArea, offset: u64, cells: std.json.Value, count: u64) {
@@ -33,19 +57,109 @@ priv fn table_line(mut grid: terminal.Grid, area: SpecArea, offset: u64, cells: 
     let width = area.width / count
     for i: u64 in 0..count {
         let text = if cells.at_view(i) is .Some(value) { display_value(value) } else { "—" }
-        let _ = terminal.put_str_clipped(mut grid, area.x + i * width, area.y + offset, width, text, terminal.style_fg(ink))
+        let available = if i + 1 < count { width - 1 } else { width }
+        catalogue_line(mut grid, area.x + i * width, area.y + offset, available, text, terminal.style_fg(ink))
     }
 }
 
 priv fn paint_table(props: std.json.Value, area: SpecArea, mut grid: terminal.Grid) {
     let .Some(columns) = props.get_view("columns") else { return }
     if !columns.is_array() || columns.len() == 0 { return }
-    let count = std.num.min(columns.len(), std.num.max(1u64, area.width / 12))
+    let count = spec_table_columns(area.width, columns.len())
     table_line(mut grid, area, 0, columns, count)
     let .Some(rows) = props.get_view("rows") else { return }
     if !rows.is_array() { return }
     for i: u64 in 0..std.num.min(rows.len(), area.height - 1) {
         let .Some(row) = rows.at_view(i) else { break }
         table_line(mut grid, area, i + 1, row, count)
+    }
+}
+
+priv fn catalogue_border(props: std.json.Value, area: SpecArea, mut grid: terminal.Grid, ink: terminal.Color) {
+    let style = terminal.style_fg(ink)
+    let inner = catalogue_interior(area)
+    let rule = "─".repeat(inner.width)
+    catalogue_line(mut grid, area.x, area.y, area.width, "╭${rule}╮", style)
+    if props.get_view("title") is .Some(title) {
+        catalogue_line(mut grid, inner.x, area.y, inner.width, display_value(title), style)
+    }
+    if area.height == 1 { return }
+    let bottom = area.y + area.height - 1
+    for y: u64 in inner.y..bottom {
+        catalogue_line(mut grid, area.x, y, 1, "│", style)
+        if area.width > 1 { catalogue_line(mut grid, area.x + area.width - 1, y, 1, "│", style) }
+    }
+    catalogue_line(mut grid, area.x, bottom, area.width, "╰${rule}╯", style)
+}
+
+priv fn catalogue_paint_card(props: std.json.Value, area: SpecArea, mut grid: terminal.Grid) {
+    catalogue_border(props, area, mut grid, Theme {}.muted)
+}
+
+priv fn catalogue_separator(_props: std.json.Value, area: SpecArea, mut grid: terminal.Grid) {
+    catalogue_line(mut grid, area.x, area.y, area.width, "─".repeat(area.width), terminal.style_fg(Theme {}.muted))
+}
+
+priv fn catalogue_heading(props: std.json.Value, area: SpecArea, mut grid: terminal.Grid) {
+    let style = if catalogue_unsigned(props, "level", 1) <= 1 {
+        terminal.style_full(Theme {}.accent, .Default, terminal.ATTR_BOLD)
+    } else { terminal.style_fg(Theme {}.fg) }
+    catalogue_line(mut grid, area.x, area.y, area.width, field_text(props, "children"), style)
+}
+
+priv fn catalogue_badge(props: std.json.Value, area: SpecArea, mut grid: terminal.Grid) {
+    let label = if props.get_view("children") is .Some(text) { display_value(text) } else { field_text(props, "label") }
+    let kind = field_text(props, "variant")
+    let theme = Theme {}
+    let ink = if kind == "destructive" { theme.error } else if kind == "success" { theme.success }
+        else if kind == "warning" { theme.warning } else { theme.muted }
+    catalogue_line(mut grid, area.x, area.y, area.width, " $label ", terminal.style_fg(ink))
+}
+
+priv fn catalogue_paragraph(mut grid: terminal.Grid, area: SpecArea, body: str, ink: terminal.Color) {
+    if area.width == 0 || area.height == 0 { return }
+    let bounds = terminal.rect(area.x, area.y, area.width, area.height)
+    let text = PreparedText.new(body, grid.width_method, terminal.style_fg(ink))
+    let lines = layout(text, bounds.w, bounds.h, [])
+    paint_layout(text, lines, mut grid, bounds)
+}
+
+priv fn catalogue_alert(props: std.json.Value, area: SpecArea, mut grid: terminal.Grid) {
+    let kind = if props.get_view("type") is .Some(value) { display_value(value) }
+        else if props.get_view("variant") is .Some(value) { display_value(value) } else { "info" }
+    let theme = Theme {}
+    let ink = if kind == "warn" || kind == "warning" { theme.warning }
+        else if kind == "error" || kind == "destructive" { theme.error }
+        else if kind == "success" { theme.success } else if kind == "info" { theme.info } else { theme.muted }
+    catalogue_border(props, area, mut grid, ink)
+    let body = if props.get_view("children") is .Some(text) { display_value(text) }
+        else if props.get_view("description") is .Some(text) { display_value(text) } else { field_text(props, "message") }
+    catalogue_paragraph(mut grid, catalogue_interior(area), body, theme.fg)
+}
+
+priv fn catalogue_number(value: std.json.Value) -> Option<f64> {
+    let .Some(n) = value.as_f64() else { return .None }
+    if std.f64.is_finite(n) { .Some(n) } else { .None }
+}
+
+priv fn catalogue_number_field(props: std.json.Value, key: str) -> Option<f64> {
+    let .Some(value) = props.get_view(key) else { return .None }
+    catalogue_number(value)
+}
+
+priv fn catalogue_progress(props: std.json.Value, area: SpecArea, mut grid: terminal.Grid) {
+    let value = catalogue_number_field(props, "value") ?? 0.0
+    let limit = catalogue_number_field(props, "max") ?? 100.0
+    let max_value = if limit > 0.0 { limit } else { 100.0 }
+    let ratio = if value <= 0.0 { 0.0 } else if value >= max_value { 1.0 } else { value / max_value }
+    let filled = (ratio * area.width.to_f64() + 0.5).to_u64()
+    let rest = area.width - filled
+    let theme = Theme {}
+    catalogue_line(mut grid, area.x, area.y, filled, "█".repeat(filled), terminal.style_fg(theme.accent))
+    catalogue_line(mut grid, area.x + filled, area.y, rest, "░".repeat(rest), terminal.style_fg(theme.muted))
+    if area.height > 1 {
+        let percent = (ratio * 100.0 + 0.5).to_u64()
+        let label = if props.get_view("label") is .Some(text) { text.as_str() ?? "$percent%" } else { "$percent%" }
+        catalogue_line(mut grid, area.x, area.y + 1, area.width, label, terminal.style_fg(theme.fg))
     }
 }

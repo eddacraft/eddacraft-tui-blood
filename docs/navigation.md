@@ -14,6 +14,8 @@ row and clamps to the last. An empty collection has no selected ID.
 
 The [table](../pkg/eddatui/table.blood) reserves one header row, shares
 width equally between displayed columns and requires one cell per header.
+Each non-final column with two or more cells leaves its last cell blank
+to separate long values from the next column.
 Sorting uses lexical order with input order for ties in both directions.
 The active sort persists across replacements.
 

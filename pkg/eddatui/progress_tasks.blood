@@ -1,0 +1,147 @@
+namespace eddatui
+
+@derive(Copy, Eq)
+pub enum ProgressOutcome { Passed, Failed, Interrupted }
+
+/// Measured work. A missing outcome means the task is still running.
+@derive(Copy, Eq)
+pub struct ProgressTask {
+    pub current: u64,
+    pub total: u64,
+    pub outcome: Option<ProgressOutcome>,
+    pub elapsed_ns: u64,
+    pub eta_ns: Option<u64>,
+}
+
+@derive(Copy)
+pub struct ProgressSummary {
+    pub total: u64,
+    pub running: u64 = 0,
+    pub passed: u64 = 0,
+    pub failed: u64 = 0,
+    pub interrupted: u64 = 0,
+    pub fraction: Option<f64> = .None,
+    pub elapsed_ns: u64 = 0,
+    pub eta_ns: Option<u64> = .None,
+}
+
+priv struct ProgressEntry {
+    label: str,
+    start_ns: u64,
+    stop_ns: Option<u64> = .None,
+    outcome: Option<ProgressOutcome> = .None,
+    current: u64 = 0,
+    total: u64,
+}
+
+pub struct ParallelProgress {
+    priv overall: ProgressBar = ProgressBar { target: .None },
+    priv entries: Vec<ProgressEntry> = Vec.new<ProgressEntry>(),
+}
+
+pub fn ParallelProgress.new() -> ParallelProgress { ParallelProgress {} }
+
+/// Append a running task and return its stable index.
+pub fn ParallelProgress.begin(mut group: ParallelProgress, label: str, total: u64, now_ns: u64) -> u64 {
+    let id = group.entries.len()
+    group.entries.push(ProgressEntry { label: progress_label(label), total, start_ns: now_ns })
+    progress_retarget(mut group, now_ns)
+    id
+}
+
+pub fn ParallelProgress.report(
+    mut group: ParallelProgress, id: u64, current: u64, total: u64, now_ns: u64,
+) -> bool {
+    if id >= group.entries.len() || group.entries[id].outcome is .Some(_) { return false }
+    group.entries[id].current = current
+    group.entries[id].total = total
+    progress_retarget(mut group, now_ns)
+    true
+}
+
+pub fn ParallelProgress.finish(
+    mut group: ParallelProgress, id: u64, outcome: ProgressOutcome, now_ns: u64,
+) -> bool {
+    if id >= group.entries.len() || group.entries[id].outcome is .Some(_) { return false }
+    group.entries[id].outcome = .Some(outcome)
+    group.entries[id].stop_ns = .Some(now_ns)
+    progress_retarget(mut group, now_ns)
+    true
+}
+
+priv fn progress_eta(fraction: f64, elapsed_ns: u64) -> Option<u64> {
+    if fraction <= 0.0 || fraction >= 1.0 || elapsed_ns == 0 { return .None }
+    let remaining = elapsed_ns.to_f64() * (1.0 - fraction) / fraction
+    // Reject values at or above 2^64 before conversion. Round to the nearest ns
+    // so a binary approximation of 4/5 does not turn a 100 ms ETA into 99 ms.
+    if remaining >= 18446744073709551616.0 { return .None }
+    .Some((remaining + 0.5).to_u64())
+}
+
+pub fn ParallelProgress.task(group: ParallelProgress, id: u64, now_ns: u64) -> Option<ProgressTask> {
+    if id >= group.entries.len() { return .None }
+    let entry = group.entries[id]
+    let elapsed = entry.stop_ns.unwrap_or(now_ns).saturating_sub(entry.start_ns)
+    let eta = if entry.outcome is .None && entry.total > 0 {
+        progress_eta(entry.current.to_f64() / entry.total.to_f64(), elapsed)
+    } else { Option<u64>.None }
+    .Some(ProgressTask {
+        current: entry.current, total: entry.total, outcome: entry.outcome,
+        elapsed_ns: elapsed, eta_ns: eta,
+    })
+}
+
+/// Weight tasks equally. Every terminal outcome counts as finished work.
+pub fn ParallelProgress.summary(group: ParallelProgress, now_ns: u64) -> ProgressSummary {
+    let summary = ProgressSummary { total: group.entries.len() }
+    if summary.total == 0 { return summary }
+    let end = 0u64
+    let work = 0.0
+    let unknown = false
+    for id: u64 in 0..summary.total {
+        let entry = group.entries[id]
+        end = std.num.max(end, entry.stop_ns.unwrap_or(now_ns))
+        match entry.outcome {
+            .Some(.Passed) => { summary.passed += 1 },
+            .Some(.Failed) => { summary.failed += 1 },
+            .Some(.Interrupted) => { summary.interrupted += 1 },
+            .None => {
+                summary.running += 1
+                if entry.total > 0 {
+                    work += std.num.min(entry.current, entry.total).to_f64() / entry.total.to_f64()
+                } else { unknown = true }
+            },
+        }
+    }
+    summary.elapsed_ns = end.saturating_sub(group.entries[0].start_ns)
+    if unknown { return summary }
+    let fraction = ((summary.total - summary.running).to_f64() + work) / summary.total.to_f64()
+    summary.fraction = .Some(fraction)
+    summary.eta_ns = progress_eta(fraction, summary.elapsed_ns)
+    summary
+}
+
+priv fn progress_retarget(mut group: ParallelProgress, now_ns: u64) {
+    let target = group.summary(now_ns).fraction
+    progress_target(mut group.overall, target, now_ns)
+}
+
+pub fn ParallelProgress.display_fraction(group: ParallelProgress, now_ns: u64) -> Option<f64> {
+    group.overall.display_fraction(now_ns)
+}
+
+pub fn ParallelProgress.next_wake_ns(group: ParallelProgress, now_ns: u64) -> Option<u64> {
+    group.overall.next_wake_ns(now_ns)
+}
+
+/// End only the running tasks and skip any remaining transition.
+pub fn ParallelProgress.cancel(mut group: ParallelProgress, now_ns: u64) {
+    for id: u64 in 0..group.entries.len() {
+        if group.entries[id].outcome is .None {
+            group.entries[id].outcome = .Some(.Interrupted)
+            group.entries[id].stop_ns = .Some(now_ns)
+        }
+    }
+    progress_retarget(mut group, now_ns)
+    group.overall.cancel()
+}

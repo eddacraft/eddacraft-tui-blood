@@ -1,0 +1,89 @@
+namespace eddatui
+
+@derive(Copy, Eq)
+pub enum SpecBreakpoint { Narrow, Medium, Wide }
+
+/// Use the width of the assigned area, after clipping to the parent.
+pub fn spec_breakpoint(width: u64) -> SpecBreakpoint {
+    if width < 100 { .Narrow } else if width < 160 { .Medium } else { .Wide }
+}
+
+/// Prefer 12 cells per column, always keeping the first header if present.
+pub fn spec_table_columns(width: u64, total: u64) -> u64 {
+    std.num.min(total, std.num.max(1u64, width / 12))
+}
+
+priv fn catalogue_gap(props: std.json.Value) -> u64 {
+    let .Some(value) = props.get_view("gap") else { return 0 }
+    if value.as_u64() is .Some(n) { return std.num.min(4u64, n) }
+    let token = value.as_str() ?? ""
+    if token == "md" { 1 } else if token == "lg" || token == "xl" { 2 } else { 0 }
+}
+
+// Give each child a cell before allocating gaps. Earlier tracks get the remainder.
+priv fn catalogue_tracks(area: SpecArea, count: u64, horizontal: bool, spacing: u64) -> Vec<SpecArea> {
+    let tracks = Vec.new<SpecArea>()
+    let length = if horizontal { area.width } else { area.height }
+    let n = std.num.min(length, std.num.min(count, MAX_LAYOUT_CHILDREN))
+    if n == 0 { return tracks }
+    let gap = if n > 1 { std.num.min(spacing, (length - n) / (n - 1)) } else { 0u64 }
+    let cells = length - gap * (n - 1)
+    let offset = 0u64
+    for i: u64 in 0..n {
+        let size = cells / n + (if i < cells % n { 1u64 } else { 0u64 })
+        if horizontal {
+            tracks.push(SpecArea { x: area.x + offset, y: area.y, width: size, height: area.height })
+        } else {
+            tracks.push(SpecArea { x: area.x, y: area.y + offset, width: area.width, height: size })
+        }
+        offset += size + gap
+    }
+    tracks
+}
+
+priv fn catalogue_no_paint(_props: std.json.Value, _area: SpecArea, mut _grid: terminal.Grid) {}
+
+priv fn catalogue_stack(props: std.json.Value, area: SpecArea, count: u64) -> Vec<SpecArea> {
+    let horizontal = field_text(props, "direction") == "horizontal"
+    let gap = catalogue_gap(props)
+    // Preserve a card interior or a heading, table header and data on short pages.
+    let n = std.num.min(count, MAX_LAYOUT_CHILDREN)
+    if !horizontal && n >= 3 {
+        gap = std.num.min(gap, area.height.saturating_sub(n * 4) / (n - 1))
+    }
+    catalogue_tracks(area, count, horizontal, gap)
+}
+
+priv fn catalogue_unsigned(props: std.json.Value, key: str, fallback: u64) -> u64 {
+    let .Some(value) = props.get_view(key) else { return fallback }
+    value.as_u64() ?? fallback
+}
+
+priv fn catalogue_grid(props: std.json.Value, area: SpecArea, count: u64) -> Vec<SpecArea> {
+    let boxes = Vec.new<SpecArea>()
+    if count == 0 { return boxes }
+    let n = std.num.min(count, MAX_LAYOUT_CHILDREN)
+    let requested = std.num.max(1u64, catalogue_unsigned(props, "columns", 2))
+    let cols = if spec_breakpoint(area.width) == .Narrow { 1u64 }
+        else { std.num.min(n, std.num.min(area.width, requested)) }
+    let gap = catalogue_gap(props)
+    let rows = catalogue_tracks(area, (n + cols - 1) / cols, false, gap)
+    for row: u64 in 0..rows.len() {
+        let cells = catalogue_tracks(rows[row], std.num.min(cols, n - row * cols), true, gap)
+        for col: u64 in 0..cells.len() { boxes.push(cells[col]) }
+    }
+    boxes
+}
+
+priv fn catalogue_interior(area: SpecArea) -> SpecArea {
+    SpecArea {
+        x: area.x + 1, y: area.y + 1,
+        width: area.width.saturating_sub(2), height: area.height.saturating_sub(2),
+    }
+}
+
+priv fn catalogue_card(_props: std.json.Value, area: SpecArea, count: u64) -> Vec<SpecArea> {
+    let inner = catalogue_interior(area)
+    if inner.width == 0 { return Vec.new<SpecArea>() }
+    catalogue_tracks(inner, count, false, 0)
+}
