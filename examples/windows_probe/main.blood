@@ -1,0 +1,133 @@
+namespace windows_probe
+
+priv fn viewing(_id: u64) -> bool { false }
+
+priv fn receive(mut id: u64, move event: eddatui.ScreenEvent) {
+    if event is .Worker { id: result } { id = result }
+}
+
+priv fn signal(worker: eddatui.EventWorker, owner: u64) -> bool
+    needs { terminal.TermWakeSys, std.tasks.Tasks } {
+    if std.perf.thread_id() == owner { return false }
+    let slept = try { std.tasks.sleep(std.time.millis(300))?; true }
+                catch { std.tasks.Cancelled {} => false }
+    slept && worker.publish(std.perf.now_ns()) == 0
+}
+
+// Entry can elicit focus and size reports before the first key. Keep one
+// deadline per prompt even if the host keeps reporting unrelated changes.
+priv fn wait_for(mut host: terminal.Host, pump: eddatui.EventPump,
+                 mut screen: eddatui.Screen<u64>, want_key: bool) -> str
+    needs { terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup } {
+    let deadline = host.now() + 15_000_000_000
+    let stream = terminal.input_stream()
+    let rx = std.bytes.Bytes.new()
+    let buf: [u8; 256] = [0; 256]
+    loop {
+        let now = host.now()
+        if now >= deadline { return "wait timed out" }
+        let bits = pump.wait_host(mut host, mut screen, (deadline - now).to_i64())
+        if bits <= 0 { return "wait returned ${bits}" }
+        let resized = (bits & terminal.WAIT_RESIZE) != 0
+        let key = false
+        if (bits & terminal.WAIT_INPUT) != 0 {
+            let n = host.read(deadline, mut buf)
+            if n <= 0 { return "read returned ${n}" }
+            rx.push_bytes(buf[0..n.to_u64()])
+            if rx.len() > 4096 { return "oversize input" }
+            loop {
+                // A resize between wait and read can produce a synthetic host
+                // report instead of raw input. Only the host can mark it trusted.
+                let event = if host.last_read_was_report() {
+                    terminal.decode_host_report(mut stream, rx.view_of(), host.now())
+                } else {
+                    terminal.decode(mut stream, rx.view_of(), host.now())
+                }
+                if event is .None { break }
+                if event is .Focus { .. } { continue }
+                if event is .Resize { .. } {
+                    resized = true
+                    continue
+                }
+                if event is .Key { code, mods, kind, .. } {
+                    if want_key && !key && code == 'x' && mods == 0 && kind == terminal.KEY_PRESS {
+                        key = true
+                        continue
+                    }
+                }
+                return if want_key { "expected x" } else { "expected resize" }
+            }
+            terminal.compact_input(mut stream, mut rx)
+        }
+        if key || (!want_key && resized) { return "" }
+    }
+}
+
+priv fn trace(mut host: terminal.Host, pump: eddatui.EventPump, worker: eddatui.EventWorker) -> (bool, str)
+    needs { terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, std.tasks.Tasks,
+            std.os.Libc, std.os.ExitCleanup } {
+    let screen = eddatui.Screen.new(0u64, viewing, receive)
+    if !host.write(b"First wait. Press x.\r\n") { return (false, "prompt failed") }
+    let key_error = wait_for(mut host, pump, mut screen, true)
+    if key_error != "" { return (false, key_error) }
+    if !host.write(b"Key received. Do not type or resize.\r\n") { return (false, "prompt failed") }
+    let owner = std.perf.thread_id()
+    let woke = false
+    scope {
+        let task = fork { signal(worker, owner) }
+        // The result ID is the producer timestamp. Reject an already queued result.
+        let start = std.perf.now_ns()
+        let wake = pump.wait_host(mut host, mut screen, 3_000_000_000)
+        woke = std.tasks.Task.join_ok(move task) && wake == terminal.WAIT_WAKE && screen.state > start
+    }
+    if !woke { return (false, "worker wake failed") }
+    let before = host.size()
+    if !host.write(b"Worker woke the host. Resize now.\r\n") { return (false, "prompt failed") }
+    let resize_error = wait_for(mut host, pump, mut screen, false)
+    if resize_error != "" { return (false, resize_error) }
+    let after = host.size()
+    if after.ws_col == before.ws_col && after.ws_row == before.ws_row {
+        return (false, "unchanged size")
+    }
+    (true, "resize ${after.ws_col}x${after.ws_row}, closed")
+}
+
+priv fn run(pump: eddatui.EventPump, worker: eddatui.EventWorker) -> (bool, str)
+    needs { terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup,
+            std.sys.Env, std.sys.Stdio, terminal.TermWakeSys, std.tasks.Tasks } {
+    if pump.status() != 0 { return (false, "wake channel status ${pump.status()}") }
+    std.sys.Stdio.eprintln("opening host")
+    let session = eddatui.open_session(false)
+    match move session {
+        .Active { host } => {
+            let result = trace(mut host, pump, worker)
+            if terminal.Host.close(move host) != 0 { return (false, "close failed") }
+            result
+        },
+        .Plain => (false, "plain"),
+        .Failed { code } => (false, "entry failed ${code}"),
+    }
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Stdio } {
+    let mode = std.sys.Env.var("EDDATUI_WINDOWS_PROBE") ?? ""
+    let target = match mode {
+        "windows-x86-64" => std.os.Os.Windows,
+        "windows-arm64" => std.os.Os.Windows,
+        "console" => std.os.target(),
+        _ => { return },
+    }
+    if !eddatui.supports_session_wait(target) {
+        std.sys.Stdio.eprintln("unavailable")
+        return
+    }
+    provide { terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, std.os.Libc,
+              std.os.ExitCleanup, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let (pump, worker) = eddatui.EventPump.open(1)
+        let (ok, result) = run(pump, worker)
+        eddatui.EventPump.close(move pump)
+        eddatui.EventWorker.release(move worker)
+        std.sys.Stdio.eprintln(result)
+        if !ok { std.os.exit(1) }
+    }
+}

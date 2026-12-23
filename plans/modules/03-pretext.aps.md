@@ -2,7 +2,7 @@
 
 | ID | Priority | Status |
 | --- | --- | --- |
-| TEXT | high | Ready |
+| TEXT | high | Complete |
 
 **Last reviewed:** 2026-12-23
 
@@ -49,4 +49,5 @@ Incremental measurement, line layout, exclusion zones, caching and a reproducibl
 - Verification mapping: plans/verification/TEXT-003.md
 - **Files:** `examples/stream/`, `tests/observe_stream.py`, [streaming results](../../docs/stream.md)
 - **Evidence:** Three replay tests and 180 matched frame pairs, 30 samples per mode and frame class. Unchanged draws required zero measurements or layout passes. Appending took 37 width queries versus 82 fresh. The observer reports combined process peak RSS.
-- **Status:** In Progress
+- **Integration:** [PR #10](https://github.com/eddacraft/eddacraft-tui-blood/pull/10) at `a66dc67`.
+- **Status:** Complete

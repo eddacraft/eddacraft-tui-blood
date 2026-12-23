@@ -1,0 +1,25 @@
+namespace eddatui
+
+test "windows_fallback WIN-SAFE@1 only POSIX targets can wait on host and worker" {
+    assert !supports_session_wait(.Windows)
+    assert !supports_session_wait(.Wasm)
+    assert supports_session_wait(.Linux)
+    assert supports_session_wait(.MacOs)
+}
+
+test "windows_fallback WIN-SAFE@1 WIN-PROBE@1 private console transcripts" {
+    provide { std.sys.SystemProcess } {
+        let cmd = std.sys.command("python3")
+        std.sys.arg(mut cmd, "tests/windows_probe.py")
+        std.sys.timeout(mut cmd, 300_000_000_000)
+        let result = std.sys.Process.run_status(cmd)?
+        assert !result.timed_out
+        assert result.status == .Code { code: 0 }
+        assert std.text.contains(result.stdout, "windows-x86-64 unavailable\n")
+        assert std.text.contains(result.stdout, "windows-arm64 unavailable\n")
+        assert std.text.contains(result.stdout, "console key wake resize restored\n")
+        assert std.text.contains(result.stdout, "inband key wake resize restored\n")
+        assert std.text.contains(result.stdout, "wrong key restored\n")
+        assert std.text.contains(result.stdout, "interrupt restored\n")
+    }
+}
