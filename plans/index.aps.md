@@ -74,6 +74,12 @@ for **Equivalent** or **Partial**, and name any remaining gap. Explain
 Keep unimplemented features **Missing**. A successful probe alone leaves the
 feature unimplemented.
 
+## Integration evidence
+
+[Review the merged revisions, test counts and workflow runs](verification/integration.md)
+for all 30 items. This closes the implementation plan. The parity matrix
+still identifies gaps, and publication requires a separate decision.
+
 ## Working with the plan
 
 Read the Markdown directly or use [APS](https://github.com/eddacraft/anvil-plan-spec)

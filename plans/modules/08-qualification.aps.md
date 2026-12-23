@@ -2,7 +2,7 @@
 
 | ID | Priority | Status |
 | --- | --- | --- |
-| QUAL | medium | Ready |
+| QUAL | medium | Complete |
 
 **Last reviewed:** 2026-12-23
 
@@ -49,4 +49,5 @@ Prototype review, target qualification and an independently installable experime
 - Verification mapping: plans/verification/QUAL-003.md
 - **Files:** README.md, docs/{installation,attribution,session,spec}.md, docs/licences/eddacraft-tui.txt, tests/installation.py
 - **Evidence:** Run the [clean clone and independent application check](../../docs/installation.md#repeat-the-installation-check) against `d694e40`. Compare the pinned source, lock and notices. See the [reuse inventory](../../docs/attribution.md) for the Rust licence differences. No publication or legal sign-off.
-- **Status:** In Progress
+- **Integration:** [PR #18](https://github.com/eddacraft/eddacraft-tui-blood/pull/18) at `6e6daa7`.
+- **Status:** Complete
