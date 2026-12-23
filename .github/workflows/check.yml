@@ -1,0 +1,42 @@
+name: Check contributions
+
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Linux x86-64 headless
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      BLOOD_NO_VERDICT_CACHE: "1"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Record checkout and coverage
+        run: |
+          git rev-parse HEAD
+          echo 'Skipped — Linux arm64, macOS, Windows and live console checks.' | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Install Blood and APS
+        run: |
+          clang --version
+          python3 --version
+          tools=$(mktemp -d "$RUNNER_TEMP/tools.XXXXXXXX")
+          bash scripts/install-tools.sh "$tools"
+          echo "$tools" >> "$GITHUB_PATH"
+      - name: Fetch locked packages
+        run: blood pkg fetch
+      - name: Lint plans
+        run: aps lint --strict
+      - name: Check packages
+        run: |
+          blood check
+          blood --frozen check
+          git diff --exit-code -- package.lock
+      - name: Run Blood tests
+        run: blood test
+      - name: Exercise the consumer
+        run: python3 tests/consumer.py

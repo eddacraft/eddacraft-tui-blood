@@ -1,0 +1,121 @@
+namespace eddatui
+
+test "frame_harness FRAME-CELLS@1 preserves graphemes and styled blanks" {
+    let grid = terminal.new_grid(2, 2)
+    let ink = terminal.style_full(terminal.rgb(5, 80, 240), terminal.ansi(3), terminal.ATTR_BOLD)
+    let _ = terminal.put_str(mut grid, 0, 1, "é ", ink)
+    let frame = capture(grid, "editor")
+    assert frame.cells[0].text == " " && frame.cells[1].text == " "
+    assert frame.cells[2].text == "é"
+    assert frame.cells[3].text == " "
+    assert frame.cells[2].style == ink
+    assert frame.cells[3].style == ink
+}
+
+test "frame_harness FRAME-CELLS@1 detects a single cell style change" {
+    let grid = terminal.new_grid(2, 2)
+    let original = capture(grid, "")
+    let red = terminal.ansi(terminal.ANSI_RED)
+    terminal.put_grapheme(mut grid, 1, 1, " ", terminal.style_fg(red))
+    assert capture(grid, "") != original
+    terminal.put_grapheme(mut grid, 1, 1, " ", terminal.style_fg_bg(.Default, red))
+    assert capture(grid, "") != original
+    terminal.put_grapheme(mut grid, 1, 1, " ", terminal.style_full(.Default, .Default, terminal.ATTR_BOLD))
+    assert capture(grid, "") != original
+}
+
+test "frame_harness FRAME-WIDTH@1 keeps continuations distinct from blanks" {
+    let grid = terminal.new_grid(3, 1)
+    terminal.put_grapheme(mut grid, 0, 0, "界", terminal.style_fg(.Default))
+    let frame = capture(grid, "")
+    assert frame.cells[0].text == "界" && frame.cells[0].width == 2
+    assert frame.cells[1].text == "" && frame.cells[1].width == 0
+    assert frame.cells[2].text == " " && frame.cells[2].width == 1
+    let changed = frame.clone()
+    changed.cells[0].width = 1
+    assert frame != changed
+}
+
+@derive(Copy)
+priv enum Key { Tab, Tick }
+
+priv fn update_focus(move editing: bool, event: Key, _now_ns: u64) -> bool {
+    if event is .Tab { !editing } else { editing }
+}
+
+priv fn paint_focus(editing: bool, mut grid: terminal.Grid, now_ns: u64) -> str {
+    if editing {
+        terminal.set_cursor(mut grid, 2, 1, now_ns < 10)
+        "editor"
+    } else {
+        let _ = terminal.put_str(mut grid, 0, 0, "Go", terminal.style_fg(.Default))
+        "button"
+    }
+}
+
+test "frame_harness FRAME-REPLAY@1 repeats timed input with fresh state" {
+    let steps: Vec<FrameStep<Key>> = [
+        FrameStep<Key> { event: .Tick, now_ns: 0 },
+        FrameStep<Key> { event: .Tab, now_ns: 5 },
+        FrameStep<Key> { event: .Tick, now_ns: 10 },
+        FrameStep<Key> { event: .Tab, now_ns: 15 },
+    ]
+    let first = replay(3, 2, false, steps, update_focus, paint_focus)
+    let second = replay(3, 2, false, steps, update_focus, paint_focus)
+    assert first.len() == 4 && first == second
+    assert first[0].cols == 3 && first[0].rows == 2 && first[0].cells.len() == 6
+    assert first[0].focus == "button" && first[0].cells[0].text == "G"
+    assert first[1].focus == "editor" && first[1].cells[0].text == " "
+    assert first[1].cursor_col == 2 && first[1].cursor_row == 1
+    assert first[1].cursor_visible && !first[2].cursor_visible
+    assert first[1] != first[2]
+    assert first[3] == first[0]
+}
+
+test "frame_harness FRAME-REPLAY@1 compares focus and cursor independently" {
+    let grid = terminal.new_grid(4, 2)
+    terminal.set_cursor(mut grid, 1, 1, true)
+    let original = capture(grid, "input")
+    assert original != capture(grid, "menu")
+    terminal.set_cursor(mut grid, 2, 1, true)
+    assert original != capture(grid, "input")
+    terminal.set_cursor(mut grid, 1, 0, true)
+    assert original != capture(grid, "input")
+    terminal.set_cursor(mut grid, 1, 1, false)
+    assert original != capture(grid, "input")
+}
+
+test "frame_harness FRAME-SOURCE@1 matches both public selected-row crops" {
+    let grid = terminal.new_grid(12, 1)
+    let yellow = terminal.style_full(.Default, terminal.ansi(terminal.ANSI_YELLOW), terminal.ATTR_BOLD)
+    let _ = terminal.put_str(mut grid, 0, 0, "selected row", yellow)
+    assert capture(grid, "").cells == selected_ansi16()
+
+    let reverse = terminal.attr_with(terminal.ATTR_BOLD, terminal.ATTR_REVERSE)
+    let mono = terminal.style_full(.Default, .Default, reverse)
+    let _ = terminal.put_str(mut grid, 0, 0, "selected row", mono)
+    assert capture(grid, "").cells == selected_mono()
+}
+
+// Uniform 12×1 cell runs from eddacraft-tui 694ef32. See docs/frames.md.
+priv fn selected_crop(style: terminal.Style) -> Vec<FrameCell> {
+    let text = "selected row"
+    let cells = Vec.new<FrameCell>()
+    for ch in text.chars() {
+        cells.push(FrameCell { text: std.text.from_scalar(ch), width: 1, style })
+    }
+    cells
+}
+
+priv fn selected_ansi16() -> Vec<FrameCell> {
+    selected_crop(terminal.Style {
+        fg: .Default, bg: .Ansi { idx: 3 }, attr: terminal.ATTR_BOLD,
+    })
+}
+
+priv fn selected_mono() -> Vec<FrameCell> {
+    selected_crop(terminal.Style {
+        fg: .Default, bg: .Default,
+        attr: terminal.Attr { bits: terminal.ATTR_BOLD.bits | terminal.ATTR_REVERSE.bits },
+    })
+}

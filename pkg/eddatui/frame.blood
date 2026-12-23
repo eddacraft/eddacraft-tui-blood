@@ -1,0 +1,65 @@
+namespace eddatui
+
+/// Grapheme text and style in one terminal cell, including blanks.
+@derive(Eq)
+pub struct FrameCell {
+    pub text: str,
+    /// Zero marks the trailing cell of a wide grapheme.
+    pub width: u8,
+    pub style: terminal.Style,
+}
+
+/// Owned snapshot of the pending paint buffer in row-major order.
+@derive(Eq)
+pub struct Frame {
+    pub cols: u64,
+    pub rows: u64,
+    pub cells: Vec<FrameCell>,
+    pub focus: str,
+    pub cursor_col: u64,
+    pub cursor_row: u64,
+    pub cursor_visible: bool,
+}
+
+/// Copy grapheme contents rather than retaining indices into the grid's pool.
+pub fn capture(grid: terminal.Grid, focus: str) -> Frame {
+    let cells = Vec.with_capacity<FrameCell>(grid.cols * grid.rows)
+    for y: u64 in 0..grid.rows {
+        for x: u64 in 0..grid.cols {
+            cells.push(FrameCell {
+                text: terminal.cell_text(grid, x, y),
+                width: terminal.cell_width(grid, x, y),
+                style: terminal.cell_style(grid, x, y),
+            })
+        }
+    }
+    Frame {
+        cols: grid.cols, rows: grid.rows, cells, focus: focus.clone(),
+        cursor_col: grid.cursor_col, cursor_row: grid.cursor_row,
+        cursor_visible: grid.cursor_visible,
+    }
+}
+
+/// A synthetic application event and its absolute virtual time in nanoseconds.
+pub struct FrameStep<E> {
+    pub event: E,
+    pub now_ns: u64,
+}
+
+/// Update once per input, paint a blank grid and capture the returned focus ID.
+pub fn replay<S, E>(
+    cols: u64, rows: u64, move state: S, steps: [FrameStep<E>],
+    update: (move S, E, u64) -> S,
+    paint: (S, mut terminal.Grid, u64) -> str,
+) -> Vec<Frame> {
+    let frames = Vec.with_capacity<Frame>(steps.len)
+    let grid = terminal.new_grid(cols, rows)
+    for i: u64 in 0..steps.len {
+        state = update(move state, steps[i].event, steps[i].now_ns)
+        terminal.clear(mut grid)
+        terminal.set_cursor(mut grid, 0, 0, false)
+        let focus = paint(state, mut grid, steps[i].now_ns)
+        frames.push(capture(grid, focus))
+    }
+    frames
+}
