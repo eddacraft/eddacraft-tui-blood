@@ -25,7 +25,8 @@ Layout feasibility, cell rasterisation, hit testing, viewport state and large gr
 - Verification mapping: plans/verification/FLOW-001.md
 - **Files:** `examples/graph_probe/`, `tests/fixtures/graph/`, `tests/observe_graph.py`, [observations](../../docs/flow.md)
 - **Evidence:** Ten tests and 18 fresh Linux processes cover five scenes and a wrapped variant. The raw label clips at 80 columns. Six grapheme-safe lines preserve the label and edge. Keep interactive work in Draft pending QUAL-001.
-- **Status:** In Progress
+- **Integration:** [PR #7](https://github.com/eddacraft/eddacraft-tui-blood/pull/7) at `9d1758d`.
+- **Status:** Complete
 
 ### FLOW-002: Draw a selectable, pannable graph
 

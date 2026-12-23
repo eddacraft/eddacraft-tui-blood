@@ -1,0 +1,107 @@
+namespace eddatui
+
+@derive(Copy, Eq)
+pub enum KeyAction {
+    Next, Previous, Left, Right, Up, Down, Select, Toggle, Back, Quit,
+    Character { code: u32 }, Backspace, Delete, Home, End, PageUp, PageDown,
+}
+
+pub enum ScreenEvent {
+    Key { action: KeyAction },
+    Reset,
+    Tick { now_ns: u64 },
+    Resize { cols: u32, rows: u32 },
+    Pointer { mouse: terminal.Event },
+    Paste { text: str },
+    Worker { id: u64 },
+}
+
+pub struct Screen<S> {
+    pub state: S,
+    priv now_ns: u64 = 0,
+    priv editing: fn(S) -> bool,
+    priv handle: fn(mut S, move ScreenEvent) -> (),
+}
+
+pub fn Screen.new<S>(
+    move state: S, editing: fn(S) -> bool, handle: fn(mut S, move ScreenEvent) -> (),
+) -> Screen<S> {
+    Screen<S> { state, editing, handle }
+}
+
+priv fn dispatch<S>(mut screen: Screen<S>, move event: ScreenEvent) {
+    let handle = screen.handle
+    handle(mut screen.state, move event)
+}
+
+/// Signal one return to this screen. Navigation belongs to the caller.
+pub fn Screen.reenter<S>(mut screen: Screen<S>) {
+    dispatch(mut screen, .Reset)
+}
+
+/// Advance the application clock once for this logical tick.
+pub fn Screen.tick<S>(mut screen: Screen<S>, now_ns: u64) {
+    screen.now_ns = now_ns
+    dispatch(mut screen, .Tick { now_ns })
+}
+
+/// Settle focus as often as necessary, borrowing state at the last tick.
+pub fn Screen.draw<S>(
+    screen: Screen<S>, mut grid: terminal.Grid, paint: (S, mut terminal.Grid, u64) -> str,
+) -> str {
+    terminal.clear(mut grid)
+    terminal.set_cursor(mut grid, 0, 0, false)
+    paint(screen.state, mut grid, screen.now_ns)
+}
+
+priv fn map_key(code: u32, mods: u8, editing: bool) -> Option<KeyAction> {
+    if (mods & terminal.MOD_CTRL) != 0 {
+        if code == 'c' { return .Some(.Quit) }
+        return .None
+    }
+    if code == terminal.KEY_TAB {
+        if (mods & terminal.MOD_SHIFT) != 0 { return .Some(.Previous) }
+        return .Some(.Next)
+    }
+    if code == terminal.KEY_ESCAPE { return .Some(.Back) }
+    if code == terminal.KEY_ENTER { return .Some(.Select) }
+    if code == terminal.KEY_BACKSPACE { return .Some(.Backspace) }
+    if code == terminal.KEY_DELETE { return .Some(.Delete) }
+    if code == terminal.KEY_HOME { return .Some(.Home) }
+    if code == terminal.KEY_END { return .Some(.End) }
+    if code == terminal.KEY_PAGE_UP { return .Some(.PageUp) }
+    if code == terminal.KEY_PAGE_DOWN { return .Some(.PageDown) }
+    if code == terminal.KEY_LEFT || (!editing && code == 'h') { return .Some(.Left) }
+    if code == terminal.KEY_DOWN || (!editing && code == 'j') { return .Some(.Down) }
+    if code == terminal.KEY_UP || (!editing && code == 'k') { return .Some(.Up) }
+    if code == terminal.KEY_RIGHT || (!editing && code == 'l') { return .Some(.Right) }
+    if !editing && code == 'q' { return .Some(.Quit) }
+    if !editing && code == ' ' { return .Some(.Toggle) }
+    if code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff) { return .None }
+    if code < 32 || (code >= 127 && code <= 159) || (code >= 57344 && code <= 57454) {
+        return .None
+    }
+    .Some(.Character { code })
+}
+
+/// Call before compacting rx. Paste spans refer to these exact bytes.
+pub fn Screen.input<S>(mut screen: Screen<S>, event: terminal.Event, rx: [u8]) {
+    if event is .Key { code, mods, kind, key: _, us_key: _ } {
+        if kind == terminal.KEY_RELEASE { return }
+        let editing = screen.editing
+        if map_key(code, mods, editing(screen.state)) is .Some(action) {
+            dispatch(mut screen, .Key { action })
+        }
+    } else if event is .Mouse { kind: _, button: _, col: _, row: _, mods: _, sub_x: _, sub_y: _ } {
+        dispatch(mut screen, .Pointer { mouse: event })
+    } else if event is .Resize { cols, rows, width: _, height: _, inband: _ } {
+        dispatch(mut screen, .Resize { cols, rows })
+    } else if event is .Paste { span } {
+        let start = span.off.to_u64()
+        let end = start + span.len.to_u64()
+        if end <= rx.len {
+            let text = std.text.from_utf8_lossy(rx[start..end])
+            dispatch(mut screen, .Paste { text })
+        }
+    }
+}

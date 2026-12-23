@@ -1,0 +1,135 @@
+namespace eddatui
+
+priv struct KeyTrace {
+    editing: bool = false,
+    focus: i32 = 0,
+    keys: Vec<KeyAction>,
+    resets: u64 = 0,
+}
+
+priv fn edits(s: KeyTrace) -> bool { s.editing }
+
+priv fn log_key(mut s: KeyTrace, move event: ScreenEvent) {
+    if event is .Key { action } {
+        s.keys.push(action)
+        if action == .Next { s.focus += 1 }
+        if action == .Previous { s.focus -= 1 }
+    }
+    if event is .Reset { s.resets += 1 }
+}
+
+priv fn press(mut screen: Screen<KeyTrace>, code: u32, kind: u8 = terminal.KEY_PRESS, mods: u8 = 0) {
+    screen.input(.Key { code, kind, mods }, b"")
+}
+
+test "event_trace EVENT-KEY@1 routes navigation and literal text through screen state" {
+    let screen = Screen.new(KeyTrace { keys: [] }, edits, log_key)
+    press(mut screen, terminal.KEY_TAB)
+    press(mut screen, terminal.KEY_TAB, terminal.KEY_REPEAT)
+    press(mut screen, terminal.KEY_TAB, terminal.KEY_RELEASE)
+    assert screen.state.focus == 2
+    press(mut screen, terminal.KEY_TAB, terminal.KEY_PRESS, terminal.MOD_SHIFT)
+    assert screen.state.focus == 1
+    let codes: [u32; 6] = ['h', 'j', 'k', 'l', 'q', ' ']
+    for i in 0..6 { press(mut screen, codes[i]) }
+    press(mut screen, terminal.KEY_ESCAPE)
+    let expected: Vec<KeyAction> = [
+        .Next, .Next, .Previous, .Left, .Down, .Up, .Right, .Quit, .Toggle, .Back,
+    ]
+    assert screen.state.keys == expected
+    assert screen.state.resets == 0
+    screen.reenter()
+    screen.state.editing = true
+    screen.state.keys.clear()
+    for i in 0..6 {
+        press(mut screen, codes[i])
+        press(mut screen, codes[i], terminal.KEY_REPEAT)
+        press(mut screen, codes[i], terminal.KEY_RELEASE)
+        assert screen.state.keys[2 * i] == .Character { code: codes[i] }
+        assert screen.state.keys[2 * i + 1] == .Character { code: codes[i] }
+    }
+    press(mut screen, 0xd800)
+    press(mut screen, 0x110000)
+    assert screen.state.keys.len() == 12 && screen.state.resets == 1
+}
+
+priv struct DrawTrace {
+    cols: u32 = 0,
+    rows: u32 = 0,
+    target: u32 = 0,
+    pasted: str = "",
+    updates: u64 = 0,
+    actions: u64 = 0,
+    time: u64 = 0,
+}
+
+priv fn viewing(_s: DrawTrace) -> bool { false }
+
+priv fn record_input(mut s: DrawTrace, move event: ScreenEvent) {
+    s.actions += 1
+    match move event {
+        .Tick { now_ns } => {
+            s.time = now_ns
+            s.updates += 1
+        },
+        .Resize { cols, rows } => {
+            s.cols = cols
+            s.rows = rows
+        },
+        .Pointer { mouse } => {
+            if mouse is .Mouse { kind, button, col, row, mods: _, sub_x: _, sub_y: _ } {
+                if kind == terminal.MOUSE_PRESS && button == 0 { s.target = s.cols * row + col }
+            }
+        },
+        .Paste { text } => { s.pasted = move text },
+        _ => {},
+    }
+}
+
+priv fn draw_trace(s: DrawTrace, mut grid: terminal.Grid, now_ns: u64) -> str {
+    assert now_ns == s.time
+    let _ = terminal.put_str(mut grid, 0, 0, s.pasted, terminal.style_fg(.Default))
+    "editor"
+}
+
+priv fn settle(draws: u64) -> Frame {
+    let screen = Screen.new(DrawTrace {}, viewing, record_input)
+    screen.input(.Resize { cols: 9, rows: 3, width: 0, height: 0, inband: true }, b"")
+    screen.input(.Mouse { kind: terminal.MOUSE_PRESS, button: 0, col: 5, row: 1, mods: 0 }, b"")
+    let rx: [u8; 5] = ['[', 'a', 'b', 'c', ']']
+    screen.input(.Paste { span: std.bytes.Span { off: 1, len: 3 } }, rx)
+    for i in 0..5 { rx[i] = 'x' }
+    assert screen.state.cols == 9 && screen.state.rows == 3
+    assert screen.state.target == 14 && screen.state.pasted == "abc"
+    screen.tick(42)
+    let grid = terminal.new_grid(screen.state.cols.to_u64(), screen.state.rows.to_u64())
+    let frame = capture(grid, "")
+    for i in 0..draws {
+        let focus = screen.draw(mut grid, draw_trace)
+        frame = capture(grid, focus)
+        assert frame.cells[0].text == "a" && frame.focus == "editor"
+        assert screen.state.time == 42 && screen.state.updates == 1 && screen.state.actions == 4
+    }
+    screen.tick(59)
+    assert screen.state.time == 59 && screen.state.updates == 2 && screen.state.actions == 5
+    frame
+}
+
+test "event_trace EVENT-DRAW@1 owns paste and advances once per tick through four draws" {
+    assert settle(1) == settle(4)
+}
+
+test "event_trace EVENT-WAKE@1 EVENT-CLOSE@1 serialized native worker probe" {
+    provide { std.sys.SystemProcess } {
+        let cmd = std.sys.command("python3")
+        std.sys.arg(mut cmd, "tests/event_probe.py")
+        std.sys.timeout(mut cmd, 300_000_000_000)
+        let result = std.sys.Process.run_status(cmd)?
+        assert !result.timed_out
+        assert result.status == .Code { code: 0 }
+        assert std.text.contains(result.stdout, "EVENT-CLOSE@1 empty\n")
+        assert std.text.contains(result.stdout, "EVENT-CLOSE@1 full\n")
+        assert std.text.contains(result.stdout, "EVENT-WAKE@1 host\n")
+        assert std.text.contains(result.stdout, "EVENT-WAKE@1 burst\n")
+    }
+}

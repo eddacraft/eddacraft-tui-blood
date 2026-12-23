@@ -1,0 +1,84 @@
+namespace eddatui
+
+/// A single POSIX wake owner and its bounded result queue.
+pub struct EventPump {
+    priv work: std.sync.Sink<u64>,
+    priv wake: terminal.WakeChannel,
+    priv results: std.sync.Channel<u64>,
+}
+
+/// Borrowable in a fork. No terminal I/O or lifecycle authority is transferred.
+pub struct EventWorker {
+    priv work: std.sync.Channel<u64>,
+    priv waker: terminal.Waker,
+    priv results: std.sync.Sink<u64>,
+}
+
+pub fn EventPump.open(capacity: u64) -> (EventPump, EventWorker)
+    needs { terminal.TermWakeCtlSys, std.os.Libc } requires capacity > 0 {
+    let wake = terminal.WakeChannel.open()
+    let results = std.sync.Channel.new<u64>(capacity)
+    let commands = std.sync.Channel.new<u64>(capacity)
+    let work = commands.sink()
+    let worker = EventWorker { work: commands, waker: wake.waker(), results: results.sink() }
+    (EventPump { wake, results, work }, worker)
+}
+
+pub fn EventPump.status(pump: EventPump) -> i32 { pump.wake.status() }
+
+/// Never block the UI while the worker waits for result capacity.
+pub fn EventPump.submit(pump: EventPump, id: u64) -> bool {
+    pump.work.try_send(id).is_ok()
+}
+
+/// Await a work ID, or stop at shutdown.
+pub fn EventWorker.receive(worker: EventWorker) -> Option<u64> {
+    if worker.work.is_closed() { return .None }
+    (try worker.work.recv()).ok()
+}
+
+/// Enqueue before signalling. A negative wake error leaves the item queued.
+pub fn EventWorker.publish(worker: EventWorker, id: u64) -> i32 needs { terminal.TermWakeSys } {
+    if !worker.results.send(id).is_ok() { return -std.os.EPIPE }
+    worker.waker.wake()
+}
+
+priv fn deliver<S>(pump: EventPump, mut screen: Screen<S>, bits: i32) -> i32 {
+    if bits > 0 && (bits & terminal.WAIT_WAKE) != 0 {
+        let batch: Vec<u64> = []
+        let n = pump.results.drain(mut batch)
+        for i in 0..n { dispatch(mut screen, .Worker { id: batch[i] }) }
+    }
+    bits
+}
+
+/// Block for worker events for up to ns nanoseconds. Negative means indefinitely.
+pub fn EventPump.wait<S>(pump: EventPump, mut screen: Screen<S>, ns: i64) -> i32
+    needs { terminal.TermWakeCtlSys, std.os.Libc } {
+    deliver(pump, mut screen, pump.wake.wait(-1, -1, ns))
+}
+
+/// Wait on the existing terminal owner as well as the worker. Return all wait
+/// bits so the caller can handle input, resize and resume on the same turn.
+pub fn EventPump.wait_host<S>(
+    pump: EventPump, mut host: terminal.Host, mut screen: Screen<S>, ns: i64,
+) -> i32 needs { terminal.TermWakeCtlSys, std.os.Libc } {
+    deliver(pump, mut screen, pump.wake.wait_host(mut host, -1, ns))
+}
+
+pub fn EventPump.close(move pump: EventPump)
+    needs { terminal.TermWakeCtlSys, std.os.Libc } {
+    let EventPump { wake, results, work } = pump
+    work.close()
+    std.sync.Sink.release(move work)
+    results.close()
+    terminal.WakeChannel.close(move wake)
+    std.sync.Channel.release(move results)
+}
+
+pub fn EventWorker.release(move worker: EventWorker) {
+    let EventWorker { waker: _, results, work } = worker
+    work.close()
+    std.sync.Channel.release(move work)
+    std.sync.Sink.release(move results)
+}

@@ -37,7 +37,8 @@ The public [JSON fixtures](https://github.com/eddacraft/eddacraft-tui/tree/694ef
 - Verification mapping: plans/verification/SPEC-002.md
 - **Files:** `pkg/eddatui/spec_bind*.blood`, `pkg/eddatui/spec_walk*.blood`, `docs/binding.md`
 - **Evidence:** Ten tests cover both callback boundaries, long paths, sanitised collisions, depth and visit limits. A shared graph stops at 4,096 visits including a single final marker. The application owns paint within the assigned area.
-- **Status:** In Progress
+- **Integration:** [PR #7](https://github.com/eddacraft/eddacraft-tui-blood/pull/7) at `9d1758d`.
+- **Status:** Complete
 
 ### SPEC-003: Prove application-defined components with live data
 

@@ -1,0 +1,168 @@
+namespace event_probe
+
+// std.perf.thread_id() is a pthread handle, not the Linux task ID.
+priv shareable extern service Observer {
+    @target(os: "linux")
+    fn task_id() -> i32 = "gettid"
+}
+
+priv fn viewing(_ids: Vec<u64>) -> bool { false }
+
+priv fn receive(mut ids: Vec<u64>, move event: eddatui.ScreenEvent) {
+    if event is .Key { action } {
+        if action is .Character { code } { ids.push(code.to_u64()) }
+    }
+    if event is .Worker { id } { ids.push(id) }
+}
+
+priv fn send_wave(worker: eddatui.EventWorker, wave: u64)
+    needs { std.tasks.Tasks, terminal.TermWakeSys } {
+    let ack = std.sync.Channel.new<u64>(1)
+    let sink = ack.sink()
+    let ok = false
+    scope {
+        let producer = fork {
+            for i: u64 in 0..64 {
+                assert worker.publish(wave * 64 + i) == 0
+            }
+            sink.send(std.perf.thread_id()).is_ok()
+        }
+        // Ensure a real worker completed the entire wave before the owner waits.
+        let tid = try { ack.recv()? } catch { std.sync.ChannelClosed {} => 0u64 }
+        ok = std.tasks.Task.join_ok(move producer) && tid != 0 && tid != std.perf.thread_id()
+    }
+    std.sync.Sink.release(move sink)
+    ack.close()
+    std.sync.Channel.release(move ack)
+    assert ok
+}
+
+priv fn exercise(pump: eddatui.EventPump, worker: eddatui.EventWorker)
+    needs { terminal.TermWakeCtlSys, terminal.TermWakeSys, std.os.Libc, std.tasks.Tasks } {
+    assert pump.status() == 0
+    let ids: Vec<u64> = []
+    let screen = eddatui.Screen.new(ids, viewing, receive)
+    for wave: u64 in 0..2 {
+        send_wave(worker, wave)
+        assert pump.wait(mut screen, 2_000_000_000) == terminal.WAIT_WAKE
+        assert screen.state.len() == (wave + 1) * 64
+        let before = std.perf.now_ns()
+        assert pump.wait(mut screen, 50_000_000) == 0
+        assert std.perf.now_ns() - before >= 40_000_000
+        assert screen.state.len() == (wave + 1) * 64
+        for i in 0..screen.state.len() { assert screen.state[i] == i }
+    }
+}
+
+priv fn burst() needs { terminal.TermWakeCtlSys, terminal.TermWakeSys, std.os.Libc, std.tasks.Tasks } {
+    let (pump, worker) = eddatui.EventPump.open(64)
+    exercise(pump, worker)
+    eddatui.EventPump.close(move pump)
+    eddatui.EventWorker.release(move worker)
+}
+
+priv fn reopened(old: eddatui.EventWorker, pump: eddatui.EventPump, worker: eddatui.EventWorker)
+    needs { terminal.TermWakeCtlSys, terminal.TermWakeSys, std.os.Libc } {
+    assert pump.status() == 0
+    let ids: Vec<u64> = []
+    let screen = eddatui.Screen.new(ids, viewing, receive)
+    assert old.publish(903) == -std.os.EPIPE
+    assert pump.wait(mut screen, 20_000_000) == 0
+    assert screen.state.len() == 0
+    assert worker.publish(7) == 0
+    assert pump.wait(mut screen, 1_000_000_000) == terminal.WAIT_WAKE
+    assert screen.state.len() == 1 && screen.state[0] == 7
+}
+
+priv fn park(worker: eddatui.EventWorker, full: bool) -> bool
+    needs { Observer, std.sys.Stdio, terminal.TermWakeSys } {
+    if full {
+        assert worker.publish(901) == 0
+    } else {
+        assert worker.receive() == .Some(900)
+    }
+    if std.os.target() is .Linux {
+        std.sys.Stdio.eprintln("${Observer.task_id()}")
+    }
+    if full { worker.publish(902) == -std.os.EPIPE } else { worker.receive() == .None }
+}
+
+priv fn close_case(full: bool)
+    needs { Observer, std.sys.Stdio, terminal.TermWakeCtlSys, terminal.TermWakeSys, std.os.Libc, std.tasks.Tasks } {
+    let (pump, worker) = eddatui.EventPump.open(1)
+    let ready = pump.status() == 0 && (full || pump.submit(900))
+    let joined = false
+    scope {
+        let task = fork { park(worker, full) }
+        // Python releases this read only after observing the worker asleep.
+        let buf = std.bytes.Bytes.new()
+        let n = try { std.sys.Stdio.read_in(mut buf)? } catch { std.sys.IoError { kind: _, path: _ } => 0u64 }
+        eddatui.EventPump.close(move pump)
+        joined = std.tasks.Task.join_ok(move task) && n == 1
+    }
+    let (next, fresh) = eddatui.EventPump.open(1)
+    reopened(worker, next, fresh)
+    eddatui.EventPump.close(move next)
+    eddatui.EventWorker.release(move fresh)
+    eddatui.EventWorker.release(move worker)
+    assert ready && joined
+}
+
+priv fn host_trace(mut host: terminal.Host, pump: eddatui.EventPump, worker: eddatui.EventWorker)
+    needs { terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, std.os.Libc,
+            std.os.ExitCleanup, std.tasks.Tasks, std.sys.Stdio } {
+    let ids: Vec<u64> = []
+    let screen = eddatui.Screen.new(ids, viewing, receive)
+    assert pump.status() == 0
+    send_wave(worker, 0)
+    let wake = pump.wait_host(mut host, mut screen, 2_000_000_000)
+    assert wake > 0 && (wake & terminal.WAIT_WAKE) != 0
+    assert screen.state.len() == 64
+    for i: u64 in 0..64 { assert screen.state[i] == i }
+    std.sys.Stdio.eprintln("ready")
+    let bits = pump.wait_host(mut host, mut screen, 2_000_000_000)
+    assert bits > 0 && (bits & terminal.WAIT_INPUT) != 0
+    let buf: [u8; 64] = [0; 64]
+    assert host.read(host.now() + 1_000_000_000, mut buf) == 1
+    let decoder = terminal.decoder()
+    screen.input(terminal.next_event(buf[0..1], mut decoder, true), buf[0..1])
+    assert screen.state.len() == 65 && screen.state[64] == 120
+}
+
+priv fn interactive() needs { terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys,
+    std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, std.sys.Env, std.sys.Stdio } {
+    let session = eddatui.open_session(false)
+    match move session {
+        .Active { host } => {
+            let (pump, worker) = eddatui.EventPump.open(64)
+            host_trace(mut host, pump, worker)
+            eddatui.EventPump.close(move pump)
+            eddatui.EventWorker.release(move worker)
+            assert terminal.Host.close(move host) == 0
+            std.sys.Stdio.eprintln("EVENT-WAKE@1 host")
+        },
+        .Plain => {},
+        .Failed { code: _ } => {},
+    }
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let mode = std.sys.Env.var("EDDATUI_EVENT_PROBE") ?? ""
+    if mode == "pty" {
+        provide { terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, std.os.Libc,
+                  std.os.ExitCleanup, std.tasks.Tasks = std.tasks.PoolTasks } {
+            interactive()
+        }
+        return
+    }
+    if mode != "1" { return }
+    provide { Observer, terminal.TermWakeCtlSys, terminal.TermWakeSys, std.os.Libc,
+              std.tasks.Tasks = std.tasks.PoolTasks } {
+        burst()
+        close_case(false)
+        std.sys.Stdio.write_out("EVENT-CLOSE@1 empty\n")?
+        close_case(true)
+        std.sys.Stdio.write_out("EVENT-CLOSE@1 full\n")?
+        std.sys.Stdio.write_out("EVENT-WAKE@1 burst\n")?
+    }
+}

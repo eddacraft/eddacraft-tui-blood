@@ -1,0 +1,267 @@
+namespace eddatui
+
+test "pretext_layout LAY-BAND@1 use the first gap after the entire left union" {
+    let left = Exclusion.rect(0, 0, 3, 2)
+    let overlap = Exclusion.rect(2, 0, 3, 1)
+    let inside = Exclusion.rect(1, 0, 1, 2)
+    let right = Exclusion.rect(9, 0, 3, 2)
+    let gap = RowBand { left: 5, width: 4 }
+    assert row_band(12, 0, [left, overlap, inside, right]) == gap
+    assert row_band(12, 0, [right, inside, overlap, left]) == gap
+    assert row_band(12, 1, [left, overlap, inside, right]) == RowBand { left: 3, width: 6 }
+    assert row_band(12, 0, [Exclusion.rect(0, 0, 13, 1)]).width == 0
+    let ignored: Vec<Exclusion> = [
+        Exclusion.rect(15, 0, 3, 1), Exclusion.rect(1, 2, 4, 1),
+        Exclusion.rect(2, 0, 0, 1), Exclusion.rect(2, 0, 4, 0),
+    ]
+    assert row_band(12, 0, ignored) == RowBand { left: 0, width: 12 }
+}
+
+test "pretext_layout LAY-BAND@1 circles round outwards and omit tangents" {
+    let circle = Exclusion.circle(4, 3, 2)
+    assert circle.occupied(3) == RowBand { left: 2, width: 4 }
+    assert circle.occupied(2) == RowBand { left: 2, width: 4 }
+    assert circle.occupied(1).width == 0 && circle.occupied(5).width == 0
+    assert Exclusion.circle(4, 3, 0).occupied(3).width == 0
+    assert row_band(12, 2, [circle]) == RowBand { left: 0, width: 2 }
+    assert row_band(12, 2, [circle, Exclusion.rect(0, 0, 2, 5)]) == RowBand { left: 6, width: 6 }
+    assert row_band(12, 0, [Exclusion.circle(0, 0, 3)]) == RowBand { left: 3, width: 9 }
+}
+
+priv fn styled_feed(red: terminal.Style, blue: terminal.Style) -> PreparedText {
+    let p = PreparedText.new("a ab", .Unicode, red)
+    p.append("cdef\r\n界👩", blue)
+    p.append("‍💻!", red)
+    p
+}
+
+priv fn margins() -> Vec<Exclusion> {
+    [Exclusion.rect(0, 0, 1, 6), Exclusion.rect(5, 0, 1, 6), Exclusion.rect(2, 3, 3, 1)]
+}
+
+test "pretext_layout LAY-RUN@1 positions byte ranges without splitting a joined cluster" {
+    let red = terminal.style_fg(terminal.ansi(terminal.ANSI_RED))
+    let blue = terminal.style_fg(terminal.ansi(terminal.ANSI_BLUE))
+    let p = styled_feed(red, blue)
+    let result = layout(p, 6, 6, margins())
+    assert result.runs.len() == 6
+    let texts: Vec<str> = ["a", "ab", "cd", "ef", "界👩‍💻", "!"]
+    let xs: Vec<u64> = [1, 1, 3, 1, 1, 1]
+    let ys: Vec<u64> = [0, 1, 1, 2, 4, 5]
+    let widths: Vec<u64> = [1, 2, 2, 2, 4, 1]
+    let styles = [red, red, blue, blue, blue, red]
+    for i: u64 in 0..result.runs.len() {
+        let run = result.runs[i]
+        assert p.raw[run.start..run.end] == texts[i]
+        assert run.x == xs[i] && run.y == ys[i]
+        assert run.width == widths[i] && run.style == styles[i]
+    }
+}
+
+test "pretext_layout LAY-OVER@1 first incomplete word includes partially fitted words" {
+    let p = PreparedText.new("A abcdef")
+    let result = layout(p, 3, 2, [])
+    assert result.overflow == .Some(1)
+    assert result.runs.len() == 2 && result.runs[1].width == 3
+    assert layout(p, 3, 3, []).overflow is .None
+    assert layout(p, 0, 3, []).overflow == .Some(0)
+    assert layout(p, 3, 0, []).overflow == .Some(0)
+    assert layout(p, 3, 3, [Exclusion.rect(0, 0, 3, 3)]).overflow == .Some(0)
+    assert layout(PreparedText.new("界"), 1, 4, []).overflow == .Some(0)
+    assert layout(PreparedText.new(""), 0, 0, []).overflow is .None
+    assert layout(PreparedText.new("abc\n"), 3, 1, []).overflow is .None
+    assert p.raw == "A abcdef" && p.measurements == 8
+}
+
+priv fn sentinel_grid(cols: u64, rows: u64) -> terminal.Grid {
+    let grid = terminal.new_grid(cols, rows)
+    let ink = terminal.style_full(.Default, terminal.ansi(3), terminal.ATTR_BOLD)
+    terminal.fill_rect(mut grid, terminal.rect(0, 0, cols, rows), std.text.Char(35), ink)
+    grid
+}
+
+test "pretext_layout LAY-RUN@1 draws only whole styled clusters inside the pane and bands" {
+    let red = terminal.style_fg(terminal.ansi(terminal.ANSI_RED))
+    let blue = terminal.style_fg(terminal.ansi(terminal.ANSI_BLUE))
+    let view = Pretext.new(move styled_feed(red, blue))
+    let grid = sentinel_grid(8, 8)
+    assert view.draw(mut grid, terminal.rect(1, 1, 6, 6), margins()) is .None
+    let frame = capture(grid, "")
+    let blank = FrameCell { text: " ", width: 1, style: terminal.style_fg(.Default) }
+    let expected = capture(sentinel_grid(8, 8), "")
+    for row: u64 in 1..7 {
+        for col: u64 in 2..6 {
+            if row != 4 || col == 2 { expected.cells[row * 8 + col] = blank.clone() }
+        }
+    }
+    expected.cells[10] = FrameCell { text: "a", width: 1, style: red }
+    expected.cells[18] = FrameCell { text: "a", width: 1, style: red }
+    expected.cells[19] = FrameCell { text: "b", width: 1, style: red }
+    expected.cells[20] = FrameCell { text: "c", width: 1, style: blue }
+    expected.cells[21] = FrameCell { text: "d", width: 1, style: blue }
+    expected.cells[26] = FrameCell { text: "e", width: 1, style: blue }
+    expected.cells[27] = FrameCell { text: "f", width: 1, style: blue }
+    expected.cells[42] = FrameCell { text: "界", width: 2, style: blue }
+    expected.cells[43] = FrameCell { text: "", width: 0, style: blue }
+    expected.cells[44] = FrameCell { text: "👩‍💻", width: 2, style: blue }
+    expected.cells[45] = FrameCell { text: "", width: 0, style: blue }
+    expected.cells[50] = FrameCell { text: "!", width: 1, style: red }
+    assert frame == expected
+}
+
+test "pretext_layout LAY-OVER@1 draw reports clipping and reflows the original after resize" {
+    let grid = sentinel_grid(3, 3)
+    let before = capture(grid, "")
+    let area = terminal.rect(0, 0, 3, 3)
+    let view = Pretext.new(move PreparedText.new("A abcdef"))
+    assert view.draw(mut grid, terminal.rect(0, 0, 0, 3), []) == .Some(0)
+    assert view.draw(mut grid, terminal.rect(0, 0, 3, 0), []) == .Some(0)
+    assert view.draw(mut grid, area, [Exclusion.rect(0, 0, 3, 3)]) == .Some(0)
+    assert capture(grid, "") == before
+    assert view.draw(mut grid, terminal.rect(0, 1, 30, 30), []) == .Some(1)
+    let clipped = capture(grid, "")
+    assert clipped.row(0) == "###" && clipped.row(1) == "A" && clipped.row(2) == "abc"
+    assert view.draw(mut grid, area, []) is .None
+    let full = capture(grid, "")
+    assert full.row(0) == "A" && full.row(1) == "abc" && full.row(2) == "def"
+    let wide = Pretext.new(move PreparedText.new("界"))
+    assert wide.draw(mut grid, terminal.rect(0, 0, 1, 3), []) == .Some(0)
+    let narrow = capture(grid, "")
+    assert narrow.row(0) == "" && narrow.row(1) == " bc" && narrow.row(2) == " ef"
+    let empty = Pretext.new(move PreparedText.new(""))
+    assert empty.draw(mut grid, terminal.rect(0, 0, 0, 0), []) is .None
+    assert empty.draw(mut grid, area, []) is .None
+    assert capture(grid, "") == capture(terminal.new_grid(3, 3), "")
+}
+
+priv fn check_cached(
+    mut view: Pretext, mut grid: terminal.Grid, move p: PreparedText,
+    zones: [Exclusion], passes: u64,
+) {
+    let area = terminal.rect(0, 0, grid.cols, grid.rows)
+    let fresh = Pretext.new(move p)
+    let reference = sentinel_grid(grid.cols, grid.rows)
+    reference.width_method = grid.width_method
+    let overflow = fresh.draw(mut reference, area, zones)
+    let expected = capture(reference, "")
+    assert fresh.passes() == 1
+    for i: u64 in 0..2 {
+        assert view.draw(mut grid, area, zones) == overflow
+        assert view.passes() == passes
+        assert capture(grid, "") == expected
+    }
+}
+
+test "pretext_layout LAY-CACHE@1 reuse across draws and recompute on dimensions and shape" {
+    let text = "one two three"
+    let view = Pretext.new(move PreparedText.new(text))
+    let grid = sentinel_grid(9, 3)
+    let sidebar = Exclusion.rect(0, 0, 2, 3)
+    check_cached(mut view, mut grid, move PreparedText.new(text), [sidebar], 1)
+    let narrow = sentinel_grid(8, 3)
+    check_cached(mut view, mut narrow, move PreparedText.new(text), [sidebar], 2)
+    let short = sentinel_grid(8, 2)
+    check_cached(mut view, mut short, move PreparedText.new(text), [sidebar], 3)
+    let moved = sentinel_grid(8, 2)
+    check_cached(mut view, mut moved, move PreparedText.new(text), [Exclusion.rect(6, 0, 2, 3)], 4)
+    assert view.measurements() == text.len()
+}
+
+test "pretext_layout LAY-CACHE@1 replace content, breaks, styles and erase without stale cells" {
+    let red = terminal.style_fg(terminal.ansi(terminal.ANSI_RED))
+    let grid = sentinel_grid(9, 3)
+    let view = Pretext.new(move PreparedText.new("A B"))
+    check_cached(mut view, mut grid, move PreparedText.new("A B"), [], 1)
+    view.replace(move PreparedText.new("A\nB"))
+    check_cached(mut view, mut grid, move PreparedText.new("A\nB"), [], 2)
+    view.replace(move PreparedText.new("A\nC"))
+    check_cached(mut view, mut grid, move PreparedText.new("A\nC"), [], 3)
+    view.replace(move PreparedText.new("A\nC", .Unicode, red))
+    check_cached(mut view, mut grid, move PreparedText.new("A\nC", .Unicode, red), [], 4)
+    view.append("👩‍💻", red)
+    check_cached(mut view, mut grid, move PreparedText.new("A\nC👩‍💻", .Unicode, red), [], 5)
+    view.append("")
+    grid.width_method = .Wcwidth
+    let before = view.measurements()
+    check_cached(mut view, mut grid, move PreparedText.new("A\nC👩‍💻", .Wcwidth, red), [], 6)
+    assert view.measurements() == before + 3
+    view.replace(move PreparedText.new("A", .Wcwidth))
+    check_cached(mut view, mut grid, move PreparedText.new("A", .Wcwidth), [], 7)
+    view.replace(move PreparedText.new("", .Wcwidth))
+    check_cached(mut view, mut grid, move PreparedText.new("", .Wcwidth), [], 8)
+    assert capture(grid, "") == capture(terminal.new_grid(9, 3), "")
+}
+
+priv fn paint_read_only(view: Pretext, mut grid: terminal.Grid, pane: ui.tokens.Area) -> bool {
+    view.paint(mut grid, pane)
+}
+
+test "pretext_layout LAY-CACHE@1 read-only painting matches draw and rejects stale inputs" {
+    let pane = terminal.rect(1, 1, 6, 3)
+    let zones = [Exclusion.circle(0, 1, 2)]
+    let view = Pretext.new(move PreparedText.new("left right"))
+    let grid = sentinel_grid(8, 5)
+    let reference = sentinel_grid(8, 5)
+    let fresh = Pretext.new(move PreparedText.new("left right"))
+    assert !paint_read_only(view, mut grid, pane)
+    assert view.prepare(pane, zones, grid.width_method) == fresh.draw(mut reference, pane, zones)
+    for i: u64 in 0..2 {
+        assert paint_read_only(view, mut grid, pane)
+        assert capture(grid, "") == capture(reference, "")
+        assert view.passes() == 1
+    }
+    let clean = sentinel_grid(8, 5)
+    let untouched = capture(clean, "")
+    assert !paint_read_only(view, mut clean, terminal.rect(0, 0, 6, 2))
+    clean.width_method = .Wcwidth
+    assert !paint_read_only(view, mut clean, pane)
+    clean.width_method = .Unicode
+    view.append("!")
+    assert !paint_read_only(view, mut clean, pane)
+    assert capture(clean, "") == untouched
+}
+
+test "pretext_layout LAY-CACHE@1 clear stale text on both sides of a moved interior panel" {
+    let view = Pretext.new(move PreparedText.new("abcdefgh"))
+    let grid = sentinel_grid(8, 1)
+    let area = terminal.rect(0, 0, 8, 1)
+    assert view.draw(mut grid, area, []) is .None
+    let ink = terminal.style_full(.Default, terminal.ansi(3), terminal.ATTR_BOLD)
+    terminal.fill_rect(mut grid, terminal.rect(2, 0, 3, 1), std.text.Char(35), ink)
+    let zones = [Exclusion.rect(2, 0, 2, 1), Exclusion.rect(3, 0, 2, 1)]
+    check_cached(mut view, mut grid, move PreparedText.new("abcdefgh"), zones, 2)
+    assert capture(grid, "").row(0) == "ab###"
+}
+
+test "pretext_layout LAY-RUN@1 an exclusion protects both halves of existing wide glyphs" {
+    let grid = sentinel_grid(8, 1)
+    let ink = terminal.style_fg(terminal.ansi(terminal.ANSI_RED))
+    terminal.put_grapheme(mut grid, 1, 0, "界", ink)
+    terminal.put_grapheme(mut grid, 5, 0, "界", ink)
+    let expected = capture(grid, "")
+    expected.cells[3] = FrameCell { text: "b", width: 1, style: terminal.style_fg(.Default) }
+    expected.cells[4] = FrameCell { text: " ", width: 1, style: terminal.style_fg(.Default) }
+    let view = Pretext.new(move PreparedText.new("ab"))
+    let zones = [Exclusion.rect(0, 0, 2, 1), Exclusion.rect(6, 0, 2, 1)]
+    assert view.draw(mut grid, terminal.rect(0, 0, 8, 1), zones) is .None
+    assert capture(grid, "") == expected
+}
+
+test "pretext_layout LAY-RUN@1 a zero-width cluster on a blocked line cannot hide later words" {
+    let grid = sentinel_grid(2, 2)
+    let view = Pretext.new(move PreparedText.new("\u{301}\nA"))
+    assert view.draw(mut grid, terminal.rect(0, 0, 2, 2), [Exclusion.rect(0, 0, 2, 1)]) is .None
+    let frame = capture(grid, "")
+    assert frame.row(0) == "##" && frame.row(1) == "A"
+}
+
+test "pretext_layout LAY-OVER@1 zero width observes its own row budget when painting" {
+    let grid = sentinel_grid(3, 2)
+    let pane = terminal.rect(0, 0, 0, 2)
+    let view = Pretext.new(move PreparedText.new("text"))
+    assert view.prepare(pane, [], grid.width_method) == .Some(0)
+    assert view.paint(mut grid, pane)
+    assert view.draw(mut grid, pane, []) == .Some(0)
+    assert view.passes() == 1
+    assert capture(grid, "") == capture(sentinel_grid(3, 2), "")
+}
