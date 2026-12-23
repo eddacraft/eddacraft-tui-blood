@@ -266,3 +266,39 @@ test "toast_stack TOAST-WRAP@1 a cut never shows a partial joined sequence" {
     assert capture(thin, "").row(1) == "│  │"
     assert capture(thin, "").row(2) == "│ok│"
 }
+
+priv fn toast_partial_cluster(note: Toast, x: u64, marker: bool) {
+    let bounds = terminal.rect(0, 0, 12, 3)
+    let grid = terminal.new_grid(12, 3)
+    grid.width_method = .Wcwidth
+    for cut: u64 in 1..4 {
+        for left: u64 in 0..2 {
+            terminal.clear(mut grid)
+            let clip = if left == 0 { terminal.rect(0, 0, x + cut, 3) }
+                else { terminal.rect(x + cut, 0, 12 - x - cut, 3) }
+            terminal.push_clip(mut grid, clip)
+            note.draw(mut grid, bounds)
+            assert terminal.clip_rect(grid) == clip
+            terminal.pop_clip(mut grid)
+            for col: u64 in x..x + 4 {
+                assert terminal.cell_width(grid, col, 1) == 1
+                assert terminal.cell_text(grid, col, 1) == " "
+            }
+            if marker && left == 1 { assert terminal.cell_text(grid, 6, 1) == "z" }
+        }
+    }
+    terminal.clear(mut grid)
+    terminal.push_clip(mut grid, terminal.rect(x, 0, 4, 3))
+    note.draw(mut grid, bounds)
+    terminal.pop_clip(mut grid)
+    assert terminal.cell_text(grid, x, 1) == "👩"
+    assert terminal.cell_text(grid, x + 2, 1) == "💻"
+}
+
+test "toast_stack TOAST-WRAP@1 parent clip preserves complete joined text" {
+    toast_partial_cluster(Toast { message: "👩‍💻" }, 7, false)
+}
+
+test "toast_stack TOAST-WRAP@1 parent clip preserves complete joined icons" {
+    toast_partial_cluster(Toast { message: "z", icon: .Some("👩‍💻") }, 1, true)
+}
