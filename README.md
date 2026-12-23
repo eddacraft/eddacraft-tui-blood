@@ -8,7 +8,7 @@ revision remain on the [roadmap](plans/index.aps.md).
 ## Run the example
 
 Use [Blood 0.0.19](https://github.com/anomalyco/blood/releases/tag/v0.0.19),
-Clang 16+ and Git. The first build fetches the public dependencies pinned in
+Clang 16+ and Git. The package fetch retrieves the public dependencies pinned in
 `package.lock`. On Linux x86-64, start in the repository root with an empty
 tool directory outside the checkout.
 
@@ -19,6 +19,7 @@ echo "1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8  $tools/b
   tar -xzf "$tools/blood.tgz" -C "$tools" --exclude='*/std-archive/*'
 export PATH="$tools:$PATH"
 blood --version
+blood pkg fetch
 blood check
 blood --frozen build label.main -o "$tools/label"
 "$tools/label" </dev/null
