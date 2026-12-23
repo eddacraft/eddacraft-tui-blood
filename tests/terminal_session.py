@@ -2,18 +2,16 @@
 
 import fcntl
 import os
-from pathlib import Path
 import select
-import shutil
 import signal
 import subprocess
-import tempfile
 import termios
 import time
 import unittest
 
+from probe_build import built_probe
 
-ROOT = Path(__file__).resolve().parents[1]
+
 TIMEOUT = 5
 CLOSE_LINK = b"\x1b]8;;\x1b\\"
 
@@ -32,16 +30,7 @@ def teardown(mouse):
 class Terminal(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        # The invoking Blood test holds its own workspace lock.
-        work = Path(cls.enterClassContext(tempfile.TemporaryDirectory()))
-        for name in ("workspace.blood", "package.lock"):
-            shutil.copy(ROOT / name, work / name)
-        for name in ("pkg", "examples", ".blood/pkgs"):
-            shutil.copytree(ROOT / name, work / name)
-        cls.binary = work / "session-probe"
-        for args in (["check"], ["--frozen", "build", "session_probe.main", "-o", cls.binary]):
-            subprocess.run(["blood", *args], cwd=work, stdin=subprocess.DEVNULL,
-                           check=True, timeout=120)
+        cls.binary = cls.enterClassContext(built_probe("session_probe"))
 
     def state(self):
         return (termios.tcgetattr(self.slave),

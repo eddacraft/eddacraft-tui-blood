@@ -34,7 +34,10 @@ Lifecycle, key routing, pointer input, background work, platform qualification, 
 - **Expected Outcome:** Separate state updates from drawing. Route keyboard, mouse, paste, resize and worker messages through a screen interface. Distinguish back, quit and reset on screen re-entry. Text entry accepts literal navigation keys and spaces. Consume borrowed paste data before buffer reuse. Coalesce wakes without dropping messages or busy polling at idle.
 - **Validation:** `blood test -k event_trace` replays Tab, Shift-Tab, held keys, literal q, paste, resize, pointer input and a worker burst. Repeating a draw four times leaves the clock and actions unchanged. Closing the session releases waiting workers.
 - **Dependencies:** BASE-002, TERM-001
-- **Status:** Ready
+- Verification mapping: plans/verification/TERM-002.md
+- **Files:** `pkg/eddatui/{screen,wake,event_tests}.blood`, `examples/event_probe/`, `tests/{event_probe,probe_build}.py`, [event guide](../../docs/events.md)
+- **Evidence:** Three Linux tests cover input, repeated draws, two bursts of 64 messages, timed idle, a private PTY and worker joins after observing blocked sends and receives. Real consoles remain unverified.
+- **Status:** In Progress
 
 ### TERM-003: Qualify the Windows wait and wake path
 

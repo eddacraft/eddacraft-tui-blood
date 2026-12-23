@@ -6,3 +6,4 @@
 *.exp
 *.o
 *.obj
+tests/__pycache__/

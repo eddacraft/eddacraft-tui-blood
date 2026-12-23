@@ -1,0 +1,69 @@
+namespace eddatui
+
+/// One horizontal interval in cells. A zero width blocks text on this row.
+@derive(Copy, Eq)
+pub struct RowBand {
+    pub left: u64,
+    pub width: u64,
+}
+
+@derive(Copy, Eq)
+pub enum Exclusion {
+    Rect { bounds: ui.tokens.Area },
+    Circle { x: u16, y: u16, radius: u16 },
+}
+
+pub fn Exclusion.rect(x: u64, y: u64, w: u64, h: u64) -> Exclusion {
+    .Rect { bounds: terminal.rect(x, y, w, h) }
+}
+
+pub fn Exclusion.circle(x: u16, y: u16, radius: u16) -> Exclusion {
+    .Circle { x, y, radius }
+}
+
+/// Outward-rounded span on a row, clipped at column zero.
+pub fn Exclusion.occupied(zone: Exclusion, row: u64) -> RowBand {
+    match zone {
+        .Circle { x, y, radius } => {
+            let cx = x.to_u64()
+            let cy = y.to_u64()
+            let r = radius.to_u64()
+            let dy = if row > cy { row - cy } else { cy - row }
+            if dy >= r { return RowBand { left: cx, width: 0 } }
+            let squared = r * r - dy * dy
+            let dx = squared.to_f64().sqrt().to_u64()
+            if dx * dx < squared { dx += 1 }
+            let left = if cx > dx { cx - dx } else { 0u64 }
+            RowBand { left, width: cx + dx - left }
+        },
+        .Rect { bounds } => {
+            let active = row >= bounds.y.to_u64() && row < bounds.bottom()
+            RowBand { left: bounds.x.to_u64(), width: if active { bounds.w.to_u64() } else { 0u64 } }
+        },
+    }
+}
+
+/// Return the first gap after the union of zones touching the left edge.
+pub fn row_band(cols: u64, row: u64, zones: [Exclusion]) -> RowBand {
+    row_gap(cols, row, zones, 0)
+}
+
+priv fn row_gap(cols: u64, row: u64, zones: [Exclusion], start_col: u64) -> RowBand {
+    let left = start_col
+    while left < cols {
+        let right = cols
+        let start = left
+        for i: u64 in 0..zones.len {
+            let span = zones[i].occupied(row)
+            if span.width == 0 { continue }
+            if span.left <= left {
+                left = std.num.max<u64>(left, span.left + span.width)
+            } else {
+                right = std.num.min<u64>(right, span.left)
+            }
+        }
+        // Revisit any earlier zones that may now overlap the extended edge.
+        if left == start { return RowBand { left, width: right - left } }
+    }
+    RowBand { left: cols, width: 0 }
+}

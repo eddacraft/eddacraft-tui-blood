@@ -1,0 +1,124 @@
+namespace eddatui
+
+/// Own the prepared input so no content or style change can bypass invalidation.
+pub struct Pretext {
+    priv text: PreparedText,
+    priv result: TextLayout = TextLayout {},
+    priv valid: bool = false,
+    priv cols: u16 = 0,
+    priv rows: u16 = 0,
+    priv zones: Vec<Exclusion> = Vec.new<Exclusion>(),
+    priv passes: u64 = 0,
+}
+
+pub fn Pretext.new(move text: PreparedText) -> Pretext {
+    Pretext { text }
+}
+
+// A grid write erases all partners of any wide glyph it touches. Protect
+// clusters crossing a new exclusion or clip edge by leaving them intact.
+priv fn intact_span(grid: terminal.Grid, span: ui.tokens.Area) -> ui.tokens.Area {
+    let visible = span.intersect(terminal.clip_rect(grid))
+    if visible.is_empty() { return visible }
+    let y = visible.y.to_u64()
+    let left = visible.x.to_u64()
+    let right = visible.right()
+    while left < right && terminal.cell_width(grid, left, y) == 0 { left += 1 }
+    while right > left && right < grid.cols && terminal.cell_width(grid, right, y) == 0 {
+        right -= 1
+    }
+    terminal.rect(left, y, right - left, 1)
+}
+
+priv fn paint_layout(p: PreparedText, result: TextLayout, mut grid: terminal.Grid, area: ui.tokens.Area) {
+    let x = area.x.to_u64()
+    let y = area.y.to_u64()
+    let next = 0u64
+    for i: u64 in 0..result.clear_spans.len() {
+        let gap = result.clear_spans[i]
+        let row = gap.y.to_u64()
+        let span = terminal.rect(x + gap.x.to_u64(), y + row, gap.w.to_u64(), 1)
+        let safe = intact_span(grid, span)
+        if safe != span { terminal.push_clip(mut grid, safe) }
+        terminal.clear_rect(mut grid, safe, terminal.style_fg(.Default))
+        // Spans and runs are in row order. All runs belong to the first gap.
+        while next < result.runs.len() && result.runs[next].y == row {
+            let run = result.runs[next]
+            let _ = terminal.put_str_range(mut grid, x + run.x, y + row, run.width,
+                p.raw, run.start, run.end, run.style)
+            next += 1
+        }
+        if safe != span { terminal.pop_clip(mut grid) }
+    }
+}
+
+priv fn same_zones(view: Pretext, zones: [Exclusion]) -> bool {
+    if view.zones.len() != zones.len { return false }
+    for i: u64 in 0..zones.len {
+        if view.zones[i] != zones[i] { return false }
+    }
+    true
+}
+
+/// Prepare the bounded layout during update. All coordinates are pane-relative.
+pub fn Pretext.prepare(
+    mut view: Pretext, bounds: ui.tokens.Area, zones: [Exclusion], method: ui.tokens.WidthMethod,
+) -> Option<u64> {
+    if !view.valid || view.cols != bounds.w || view.rows != bounds.h ||
+        view.text.method != method || !same_zones(view, zones) {
+        view.text.set_method(method)
+        view.result = layout(view.text, bounds.w, bounds.h, zones)
+        view.passes += 1
+        view.cols = bounds.w
+        view.rows = bounds.h
+        view.zones.clear()
+        for i: u64 in 0..zones.len { view.zones.push(zones[i]) }
+        view.valid = true
+    }
+    view.result.overflow
+}
+
+// Keep the independent row and column budgets even when one is zero.
+priv fn pane_bounds(grid: terminal.Grid, area: ui.tokens.Area) -> ui.tokens.Area {
+    let x = area.x.to_u64()
+    let y = area.y.to_u64()
+    let w = if x < grid.cols { std.num.min<u64>(area.w.to_u64(), grid.cols - x) } else { 0u64 }
+    let h = if y < grid.rows { std.num.min<u64>(area.h.to_u64(), grid.rows - y) } else { 0u64 }
+    terminal.rect(x, y, w, h)
+}
+
+/// Paint as often as needed, declining a missing layout or changed constraints.
+pub fn Pretext.paint(view: Pretext, mut grid: terminal.Grid, area: ui.tokens.Area) -> bool {
+    let bounds = pane_bounds(grid, area)
+    if !view.valid || view.cols != bounds.w || view.rows != bounds.h ||
+        view.text.method != grid.width_method { return false }
+    paint_layout(view.text, view.result, mut grid, bounds)
+    true
+}
+
+/// Clip the pane to the grid before wrapping and painting.
+pub fn Pretext.draw(
+    mut view: Pretext, mut grid: terminal.Grid, area: ui.tokens.Area, zones: [Exclusion],
+) -> Option<u64> {
+    let bounds = pane_bounds(grid, area)
+    let overflow = view.prepare(bounds, zones, grid.width_method)
+    paint_layout(view.text, view.result, mut grid, bounds)
+    overflow
+}
+
+pub fn Pretext.passes(view: Pretext) -> u64 { view.passes }
+
+pub fn Pretext.measurements(view: Pretext) -> u64 { view.text.measurements }
+
+pub fn Pretext.replace(mut view: Pretext, move text: PreparedText) {
+    view.text = text
+    view.valid = false
+}
+
+pub fn Pretext.append(
+    mut view: Pretext, chunk: str, style: terminal.Style = terminal.style_fg(.Default),
+) {
+    if chunk.len() == 0 { return }
+    view.valid = false
+    view.text.append(chunk, style)
+}

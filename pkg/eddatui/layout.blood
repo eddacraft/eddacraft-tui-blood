@@ -1,0 +1,96 @@
+namespace eddatui
+
+/// Whole clusters of one style in a single word, referencing prepared UTF-8 bytes.
+@derive(Copy, Eq)
+pub struct PositionedRun {
+    pub start: u64,
+    pub end: u64,
+    pub style: terminal.Style,
+    pub x: u64,
+    pub y: u64,
+    pub width: u64,
+}
+
+pub struct TextLayout {
+    /// Index of the first word that did not fit in full.
+    pub overflow: Option<u64> = .None,
+    priv clear_spans: Vec<ui.tokens.Area> = Vec.new<ui.tokens.Area>(),
+    pub bands: Vec<RowBand> = Vec.new<RowBand>(),
+    pub runs: Vec<PositionedRun> = Vec.new<PositionedRun>(),
+}
+
+priv fn layout_bands(mut result: TextLayout, cols: u64, rows: u64, zones: [Exclusion]) {
+    for row: u64 in 0..rows {
+        let gap = row_band(cols, row, zones)
+        result.bands.push(gap)
+        // Only the first gap takes text. Later gaps can still contain old glyphs.
+        while gap.width > 0 {
+            result.clear_spans.push(terminal.rect(gap.left, row, gap.width, 1))
+            let next = gap.left + gap.width
+            if next == cols { break }
+            gap = row_gap(cols, row, zones, next)
+        }
+    }
+}
+
+/// First-fit word wrapping into the first free band of each row.
+pub fn layout(p: PreparedText, cols: u16, rows: u16, zones: [Exclusion]) -> TextLayout {
+    let result = TextLayout {}
+    let height = rows.to_u64()
+    layout_bands(mut result, cols.to_u64(), height, zones)
+    let y = 0u64
+    let used = 0u64
+    for i: u64 in 0..p.words.len() {
+        let word = p.words[i]
+        // Start a new row before splitting an overlong word.
+        if word.width > 0 || word.whitespace_width > 0 {
+            while y < height && (result.bands[y].width == 0 ||
+                (used > 0 && used + word.width > result.bands[y].width)) {
+                y += 1
+                used = 0
+            }
+            if y >= height {
+                result.overflow = .Some(i)
+                return result
+            }
+        }
+        // Extend each run to a style or row boundary, using measured widths.
+        let from = word.first
+        while from < word.end {
+            let first = p.clusters[from]
+            if first.width == 0 {
+                from += 1
+                continue
+            }
+            while y < height && used + first.width > result.bands[y].width {
+                y += 1
+                used = 0
+            }
+            if y >= height {
+                result.overflow = .Some(i)
+                return result
+            }
+            let band = result.bands[y]
+            let width = first.width
+            let end = from + 1
+            while end < word.end {
+                let next = p.clusters[end]
+                if first.run != next.run || used + width + next.width > band.width { break }
+                width += next.width
+                end += 1
+            }
+            result.runs.push(PositionedRun {
+                start: first.start, end: p.clusters[end - 1].end, style: p.runs[first.run].style,
+                x: band.left + used, y, width,
+            })
+            used += width
+            from = end
+        }
+        used += word.whitespace_width
+        if word.hard_breaks > 0 {
+            y += word.hard_breaks
+            used = 0
+        }
+    }
+    result
+}

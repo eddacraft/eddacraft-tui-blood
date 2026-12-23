@@ -1,7 +1,7 @@
 # eddacraft-tui-blood
 
 An experimental native Blood terminal component library. Render a headless
-status screen, replay timed input and validate JSON dashboards without a
+status screen, replay timed input and render JSON dashboards without a
 terminal. Use an explicit full-screen session for interactive Linux applications.
 See the [roadmap](plans/index.aps.md) for platform and installation gaps.
 
@@ -62,7 +62,10 @@ The graph probe adds Mermaid as an example dependency. Tests alone use
 
 - [Open a terminal session](docs/session.md), handle plain output and
   restore the caller’s terminal.
-- [Measure styled text](docs/prepared.md) as UTF-8 chunks arrive.
+- [Route input and worker results](docs/events.md) through a screen.
+  Update the clock on a tick and settle focus with read-only redraws.
+- [Measure styled text](docs/prepared.md) as UTF-8 chunks arrive and
+  [wrap it around panels](docs/layout.md) using a cached layout.
 - [Choose a theme and colour depth](docs/shell.md) and compose a header,
   status badges and a footer. The caller supplies terminal facts.
 - [Parse and validate a dashboard](docs/spec.md) against the base vocabulary
@@ -100,8 +103,13 @@ blood test -k spec_bounds
 blood test -k graph_probe
 blood test -k terminal_session
 blood test -k prepared_text
+blood test -k pretext_layout
+blood test -k event_trace
 python3 tests/consumer.py
 ```
 
-The process tests build the example in a temporary directory, check exact
-pipe output and compare terminal settings and bytes on a pseudo-terminal.
+The process tests check pipe output and terminal restoration on private
+pseudo-terminals. The worker shutdown check needs Linux
+`/proc/<pid>/task/<tid>/wchan` to confirm a worker is blocked. Only the
+event probe uses the Linux thread ID binding. The public library exposes
+no new FFI symbols.

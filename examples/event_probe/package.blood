@@ -1,0 +1,10 @@
+Package {
+    name: "event_probe"
+    entry: "event_probe.main"
+    caps: [.Env, .Stdio, .Scheduler]
+    ffi: .Some { value: Ffi { symbols: ["gettid"] } }
+    deps: [
+        Dep { name: "eddatui", caps: [.Env], allow_ffi: true }
+        Dep { name: "terminal", source: .Blood, caps: [.Env], allow_ffi: true }
+    ]
+}

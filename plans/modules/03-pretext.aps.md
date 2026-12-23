@@ -34,7 +34,10 @@ Incremental measurement, line layout, exclusion zones, caching and a reproducibl
 - **Expected Outcome:** Implement rectangular and circular exclusions, row bands, positioned styled runs, clipping and explicit overflow. Retain the layout across identical draws. Invalidate it on content, width, exclusion or measurement-policy changes.
 - **Validation:** `blood test -k pretext_layout` checks repeated frames, resize, overlapping exclusions, fully covered rows, long words and shrinking content. No stale cells, broken clusters or writes inside exclusions remain.
 - **Dependencies:** TEXT-001
-- **Status:** Ready
+- Verification mapping: plans/verification/TEXT-002.md
+- **Files:** `pkg/eddatui/{exclusion,layout,layout_tests,pretext}.blood`, [layout guide](../../docs/layout.md)
+- **Evidence:** Thirteen layout tests cover first-gap wrapping, exclusions, clipping, cached and fresh comparisons, read-only draws, wide glyph boundaries and overflow. Streaming cost remains with TEXT-003.
+- **Status:** In Progress
 
 ### TEXT-003: Replay a streaming dashboard workload
 
