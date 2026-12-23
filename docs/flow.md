@@ -1,6 +1,6 @@
 # Layered graph layout on an 80 × 24 terminal
 
-**Defer the viewer layout decision.** Four of the five standard frames
+**FLOW-001 deferred the viewer layout decision.** Four of the five standard frames
 preserve readable labels and directed paths. The fifth loses the end of a
 long identifier. Breaking it at grapheme boundaries before layout recovers
 all of its text in a sixth comparison. That makes Mermaid with bounded
@@ -9,11 +9,9 @@ that replacing its layered layout would help.
 
 [FLOW-001](../plans/verification/FLOW-001.md) is a headless experiment.
 Interactive parity with the [Rust flow viewer](https://github.com/eddacraft/eddacraft-tui/tree/694ef32d9cdef586d4d8a3bcb242318320c90c07/src/flow)
-remains **Missing**. FLOW-002 and FLOW-003 stay Draft. Before selecting
-a layout, check whether the extra rows from wrapping fit nested and
-branching graphs, how narrow views expose off-screen text, and whether
-readers can follow denser routes. QUAL-001 owns the feasibility review
-and QUAL-002 owns platform measurements.
+remains **Missing**. The [QUAL-001 review](feasibility.md#reuse-mermaid-with-a-bounded-canvas-in-flow-002)
+extends these six cases with branching and nested graphs, translated
+crops and a recommendation for FLOW-002. QUAL-002 owns platform measurements.
 
 ## What the grid shows
 

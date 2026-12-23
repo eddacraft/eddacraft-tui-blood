@@ -139,7 +139,7 @@ priv fn label_column(label: mermaid.Label) -> u64 {
 }
 
 priv fn render(s: mermaid.Scene) -> Probe {
-    let canvas = canvas_for(80, 24)
+    let canvas = if s.nodes.len() > 4 { canvas_for(64, 56) } else { canvas_for(80, 24) }
     for group in s.subgraphs { outline(mut canvas, group.rect, .None) }
     for node in s.nodes { outline(mut canvas, node.rect, .Some(node.id)) }
     for edge in s.edges { route(mut canvas, edge) }
@@ -171,4 +171,22 @@ priv fn snapshot(p: Probe, name: str) -> str {
     out.push("shared=${loss.shared} node=${loss.in_node} label=${loss.on_label} clipped=${loss.clipped}\n")
     for i: u64 in 0..p.frame.rows { out.push("|${p.frame.row(i)}\n") }
     out
+}
+
+priv fn crop(frame: eddatui.Frame, left: u64, top: u64) -> eddatui.Frame {
+    let grid = terminal.new_grid(24, 8)
+    let view = eddatui.capture(grid, "")
+    if left >= frame.cols || top >= frame.rows { return view }
+    for y: u64 in 0..view.rows {
+        if top + y >= frame.rows { break }
+        for x: u64 in 0..view.cols {
+            if left + x >= frame.cols { break }
+            let cell = frame.cells[(top + y) * frame.cols + left + x]
+            // Keep the blank background if either half falls outside the crop.
+            if x == 0 && cell.width == 0 { continue }
+            if x + 1 == view.cols && cell.width == 2 { continue }
+            view.cells[y * view.cols + x] = cell.clone()
+        }
+    }
+    view
 }

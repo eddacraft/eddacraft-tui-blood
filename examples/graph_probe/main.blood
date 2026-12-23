@@ -41,8 +41,7 @@ impl mermaid.TextMeasure for CellMeasure {
     }
 }
 
-// Insert explicit breaks in this generated identifier only. The last emoji
-// would straddle columns 17 and 18 if the string were split by cell count.
+// Insert explicit breaks only in these generated, unquoted identifiers.
 priv fn wrapped_identifier(text: str) -> str {
     let out = ""
     let width: u64 = 0
@@ -62,7 +61,24 @@ priv fn wrapped_identifier(text: str) -> str {
     out
 }
 
+priv fn large_case(name: str) -> bool { name == "branches" || name == "enclosed" }
+
+priv fn branch_source(enclosed: bool) -> str {
+    let text = "flowchart TD\n"
+    if enclosed { text.push("subgraph Outer\nsubgraph Inner\n") }
+    let keys: Vec<str> = ["A", "B", "C", "D", "E", "F"]
+    for key in keys {
+        if enclosed && key == "D" { text.push("end\n") }
+        let label = wrapped_identifier("$key/release/界éxyz👩‍💻/deploy/界é👩‍💻")
+        text.push("$key[$label]\n")
+    }
+    if enclosed { text.push("end\n") }
+    text.push("A --> B\nA --> C\nB --> D\nC --> E\nD --> F\nE --> F")
+    text
+}
+
 priv fn source(name: str) -> str {
+    if large_case(name) { return branch_source(name == "enclosed") }
     if name == "diamond" { return "flowchart TD\nA --> B\nA --> C\nB --> D\nC --> D" }
     if name == "cycle" { return "flowchart TD\nA --> B --> C --> A" }
     if name == "components" { return "flowchart LR\nA --> B\nC --> D" }
@@ -77,12 +93,25 @@ priv fn source(name: str) -> str {
     ""
 }
 
+priv fn bounds(name: str) -> mermaid.Limits {
+    if large_case(name) { mermaid.Limits { max_nodes: 12 } } else { limits() }
+}
+
 priv fn scene(name: str) -> mermaid.Scene fails { mermaid.Error } {
-    let diagram = mermaid.parse_with_limits(source(name), limits())?
+    let diagram = mermaid.parse_with_limits(source(name), bounds(name))?
+    layout_scene(name, diagram)?
+}
+
+priv fn layout_scene(name: str, diagram: mermaid.Diagram) -> mermaid.Scene fails { mermaid.Error } {
     let style = mermaid.Style.dark()
-    style.limits = limits()
+    style.limits = bounds(name)
+    // Layout in Blood 0.0.19 accepts oversized pre-parsed diagrams.
+    let max_nodes = style.limits.max_nodes.to_u64()
+    if diagram is .Flowchart(chart) && chart.nodes.len() > max_nodes {
+        fail mermaid.Error.LimitExceeded { kind: .Nodes, limit: max_nodes, line: 1, col: 1 }
+    }
     style.auto_turn = false
     style.node_pad_y = 16.0
-    style.rank_spacing = 48.0
+    style.rank_spacing = if large_case(name) { 160.0 } else { 48.0 }
     mermaid.layout_with(diagram, style, CellMeasure {})?
 }

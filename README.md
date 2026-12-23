@@ -3,7 +3,8 @@
 An experimental native Blood terminal component library. Render a headless
 status screen, replay timed input and render JSON dashboards without a
 terminal. Use an explicit full-screen session for interactive Linux applications.
-See the [roadmap](plans/index.aps.md) for platform and installation gaps.
+The [feasibility review](docs/feasibility.md) records what the examples
+demonstrate. See the [roadmap](plans/index.aps.md) for remaining gaps.
 
 ## Run the example
 
@@ -61,7 +62,8 @@ The graph probe adds Mermaid as an example dependency. Tests alone use
 ## Build a screen
 
 - [Open a terminal session](docs/session.md), handle plain output and
-  restore the caller’s terminal.
+  restore the caller’s terminal. [Windows uses plain output](docs/windows.md)
+  with the pinned toolkit.
 - [Route input and worker results](docs/events.md) through a screen.
   Update the clock on a tick and settle focus with read-only redraws.
 - [Measure styled text](docs/prepared.md) as UTF-8 chunks arrive and
@@ -116,6 +118,7 @@ blood test -k terminal_session
 blood test -k prepared_text
 blood test -k pretext_layout
 blood test -k event_trace
+blood test -k windows_fallback
 blood test -k streaming_replay
 blood test -k runner_contract
 python3 tests/consumer.py

@@ -46,7 +46,10 @@ Lifecycle, key routing, pointer input, background work, platform qualification, 
 - **Expected Outcome:** Recheck [upstream issue 283](https://github.com/anomalyco/blood/issues/283) against the selected version. Provide a repeatable console probe covering the first wait, keyboard input, a background wake without input, resize and clean shutdown. Record outcomes per architecture. If unsupported, select plain output or return an explicit unsupported result before changing terminal state.
 - **Validation:** `blood test -k windows_fallback` covers the unavailable path. Attach actual Windows console results before claiming interactive support. A cross-build or skipped run leaves that target unverified.
 - **Dependencies:** TERM-002
-- **Status:** Ready
+- Verification mapping: plans/verification/TERM-003.md
+- **Files:** pkg/eddatui/{session,windows_tests}.blood, examples/windows_probe, tests/windows_probe.py, docs/windows.md
+- **Evidence:** See [the pinned wait trace and probe](../../docs/windows.md), windows_fallback and six private PTY cases. Windows x86-64 and arm64 remain untested on native consoles.
+- **Status:** In Progress
 
 ### TERM-004: Offer an optional CLI runner
 
@@ -57,7 +60,8 @@ Lifecycle, key routing, pointer input, background work, platform qualification, 
 - Verification mapping: plans/verification/TERM-004.md
 - **Files:** `pkg/eddatui/runner*.blood`, `examples/runner_probe/`, `tests/runner_probe.py`, [runner guide](../../docs/runner.md)
 - **Evidence:** Nine tests include 18 child invocations for help, version, plain output, exact argument handoff and separate streams, including handler exit 37 and failure. Interactive entry is simulated.
-- **Status:** In Progress
+- **Integration:** [PR #10](https://github.com/eddacraft/eddacraft-tui-blood/pull/10) at `a66dc67`.
+- **Status:** Complete
 
 ### TERM-005: Encode and negotiate OSC 7501 program status
 

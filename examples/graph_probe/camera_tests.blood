@@ -1,0 +1,149 @@
+namespace graph_probe
+
+test "graph_probe FEAS-WRAP@2 six-node branch splits and rejoins" {
+    let branches = scene("branches")?
+    check_scene(branches, ["A", "B", "C", "D", "E", "F"], "0>1 0>2 1>3 2>4 3>5 4>5 ")
+    assert branches.subgraphs.len() == 0
+    let probe = render(branches)
+    assert probe.loss == Loss {}
+    check_arrows(branches, probe.frame)
+}
+
+priv fn check_arrows(s: mermaid.Scene, frame: eddatui.Frame) {
+    let seen = Vec.filled(frame.cells.len(), false)
+    for edge in s.edges {
+        let tip = edge.waypoints[edge.waypoints.len() - 1]
+        let to = s.nodes[edge.to.index()].rect
+        let x = column(tip.x)
+        let y = row(tip.y)
+        assert y == row(to.y) && x > column(to.x) && x < column(to.right())
+        let pos = y * frame.cols + x
+        assert !seen[pos] && frame.cells[pos].text == "v"
+        seen[pos] = true
+    }
+}
+
+test "graph_probe FEAS-WRAP@2 both branches leave Inner and join in Outer" {
+    let groups = scene("enclosed")?
+    check_scene(groups, ["A", "B", "C", "D", "E", "F"], "0>1 0>2 1>3 2>4 3>5 4>5 ")
+    assert groups.subgraphs.len() == 2
+    let outer = groups.subgraphs[0]
+    let inner = groups.subgraphs[1]
+    assert outer.id.index() == 0 && outer.key == "Outer" && outer.parent.is_none()
+    assert inner.id.index() == 1 && inner.key == "Inner" && inner.parent == .Some(outer.id)
+    for node in groups.nodes {
+        assert contains_box(outer.rect, node.rect)
+        assert contains_box(inner.rect, node.rect) == (node.id.index() < 3)
+    }
+    let probe = render(groups)
+    assert probe.loss == Loss {}
+    check_arrows(groups, probe.frame)
+}
+
+priv fn contains_box(area: mermaid.Rect, box: mermaid.Rect) -> bool {
+    box.x > area.x && box.y > area.y && box.right() < area.right() && box.bottom() < area.bottom()
+}
+
+test "graph_probe FEAS-WRAP@2 repeated wide canvases match saved routes and whole identifiers" {
+    provide { std.sys.Host } {
+        let names: Vec<str> = ["branches", "enclosed"]
+        for name in names {
+            let s = scene(name)?
+            let first = render(s)
+            let again = render(scene(name)?)
+            assert first.frame == again.frame && first.loss == again.loss
+            assert first.frame.cols == 64 && first.frame.rows == 56
+            continuations(first.frame)
+            for node in s.nodes {
+                let text = ""
+                let group = s.subgraphs.len() + node.id.index()
+                for label in s.labels {
+                    if label.group.to_u64() != group { continue }
+                    let x = label_column(label)
+                    let y = row(label.y)
+                    text.push(read_line(first.frame, x, y, label.text))
+                }
+                assert text == "${node.key}/release/界éxyz👩‍💻/deploy/界é👩‍💻"
+                assert node.lines.len() == 2 && node.lines[0] == "${node.key}/release/界éxyz"
+                assert node.lines[1] == "👩‍💻/deploy/界é👩‍💻"
+            }
+            let saved = std.sys.Fs.read_text("tests/fixtures/graph/${name}.frame")?
+            assert snapshot(first, name) == saved && snapshot(again, name) == saved
+        }
+    }
+}
+
+// A byte match alone could hide a joined emoji split across several cells.
+priv fn read_line(frame: eddatui.Frame, x: u64, y: u64, line: str) -> str {
+    assert x + line.str_width() <= frame.cols && y < frame.rows
+    let text = ""
+    let i: u64 = 0
+    let col = x
+    while i < line.len {
+        let end = line.cluster_at(i).end
+        let cluster = line[i..end]
+        let cell = frame.cells[y * frame.cols + col]
+        assert cell.text == cluster && cell.width.to_u64() == cluster.str_width()
+        text.push(cell.text)
+        col += cell.width.to_u64()
+        i = end
+    }
+    text
+}
+
+// Same 24 x 8 camera for each view. Start one cell above and left of the box.
+test "graph_probe FEAS-WRAP@2 translated crops recover every offscreen label" {
+    let names: Vec<str> = ["branches", "enclosed"]
+    for name in names {
+        let s = scene(name)?
+        let canvas = render(s)
+        let start = crop(canvas.frame, 0, 0)
+        assert start.cols == 24 && start.rows == 8
+        continuations(start)
+        if name == "enclosed" {
+            assert visible(start, 5, 2, "Outer") && visible(start, 7, 3, "Inner")
+        }
+        for node in s.nodes {
+            let left = column(node.rect.x) - 1
+            let top = row(node.rect.y) - 1
+            let view = crop(canvas.frame, left, top)
+            continuations(view)
+            let group = s.subgraphs.len() + node.id.index()
+            for label in s.labels {
+                if label.group.to_u64() != group { continue }
+                let x = label_column(label)
+                let y = row(label.y)
+                assert !visible(start, x, y, label.text)
+                assert read_line(view, x - left, y - top, label.text) == label.text
+            }
+        }
+    }
+}
+
+test "graph_probe FEAS-WRAP@2 panning either border through a joined emoji blanks only the cut glyph" {
+    let canvas = render(scene("branches")?)
+    // C's second line starts in column 30. Both cuts isolate one half.
+    assert visible(canvas.frame, 30, 17, "👩‍💻/")
+    let left = crop(canvas.frame, 31, 14)
+    let right = crop(canvas.frame, 7, 14)
+    continuations(left)
+    continuations(right)
+    assert visible(left, 0, 3, " /deploy/界é👩‍💻")
+    assert visible(right, 20, 3, "|   ")
+}
+
+test "graph_probe FEAS-WRAP@2 parser and layout each cap larger cases at twelve nodes" {
+    let twelve = "flowchart TD\nA\nB\nC\nD\nE\nF\nG\nH\nI\nJ\nK\nL\n"
+    let thirteen = "${twelve}M\n"
+    let names: Vec<str> = ["branches", "enclosed"]
+    for name in names {
+        let diagram = mermaid.parse_with_limits(twelve, bounds(name))?
+        assert layout_scene(name, diagram)?.nodes.len() == 12
+        let parse = try mermaid.parse_with_limits(thirteen, bounds(name))
+        assert parse is .Err(mermaid.Error.LimitExceeded { kind: .Nodes, limit: 12, .. })
+        // Exercise the layout boundary independently with a pre-parsed diagram.
+        let larger = mermaid.parse(thirteen)?
+        let layout = try layout_scene(name, larger)
+        assert layout is .Err(mermaid.Error.LimitExceeded { kind: .Nodes, limit: 12, .. })
+    }
+}

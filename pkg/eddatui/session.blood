@@ -8,6 +8,12 @@ pub enum Session {
     Failed { code: i32 },
 }
 
+/// Can the pinned wake channel wait on both a host and a worker?
+/// This OS-level check says nothing about the attached terminal.
+pub fn supports_session_wait(os: std.os.Os) -> bool {
+    os is .Linux || os is .MacOs
+}
+
 /// Enter full-screen mode on standard input and output. Nested entry is refused.
 pub fn open_session(mouse: bool) -> Session
     needs { std.sys.Env, terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {
@@ -17,8 +23,9 @@ pub fn open_session(mouse: bool) -> Session
 /// Borrow POSIX descriptors for the session. The caller retains both descriptors.
 pub fn open_session_fds(input: i32, output: i32, mouse: bool) -> Session
     needs { std.sys.Env, terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {
+    if !supports_session_wait(std.os.target()) { return .Plain }
     let term = std.sys.Env.var("TERM") ?? ""
-    if std.os.target_os() >= 2u8 || term == "" || term == "dumb" { return .Plain }
+    if term == "" || term == "dumb" { return .Plain }
     let opts = terminal.HostOptions { mouse, kitty: false, probes: false }
     let host = terminal.host_open_fds(input, output, opts)
     if host.is_tty() { return .Active { host: move host } }

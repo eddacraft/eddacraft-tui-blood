@@ -22,7 +22,10 @@ Prototype review, target qualification and an independently installable experime
 - **Expected Outcome:** Summarise the shell, streaming replay, custom dashboard, graph probe and terminal recovery results. Link reproducible cases and observed limitations. Move any follow-up without a viable design to Draft and update its dependants before closing this review. Record a recommendation for each feature.
 - **Validation:** `aps lint --strict` and a fresh replay of the five examples or probes using their documented inputs. Confirm every recommendation cites an observed result or explicitly records missing evidence.
 - **Dependencies:** BASE-003, TEXT-003, SPEC-003, FLOW-001
-- **Status:** Ready
+- Verification mapping: plans/verification/QUAL-001.md
+- **Files:** docs/{feasibility,flow}.md, examples/graph_probe, tests/fixtures/graph
+- **Evidence:** Replay the five cases in [feasibility](../../docs/feasibility.md) and run the 16 graph_probe tests. Keep the original clipping case alongside both dense frames for independent route review.
+- **Status:** In Progress
 
 ### QUAL-002: Qualify platforms and measure runtime behaviour
 
