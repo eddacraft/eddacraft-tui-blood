@@ -61,6 +61,10 @@ The graph probe adds Mermaid as an example dependency. Tests alone use
 
 ## Build a screen
 
+- [Edit part of a document](docs/editor.md) with protected context,
+  line numbers and an optional save callback.
+- [Stack notifications](docs/toasts.md) with measured wrapping and
+  explicit overlay order.
 - [Animate progress](docs/progress.md) for a single task or a group
   with a caller-supplied clock.
 - [Render a responsive dashboard](docs/catalogue.md) with the built-in
@@ -141,6 +145,8 @@ blood test -k form_focus
 blood test -k data_navigation
 blood test -k progress_clock
 blood test -k catalogue_frames
+blood test -k editor_context
+blood test -k toast_stack
 python3 tests/consumer.py
 ```
 

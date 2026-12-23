@@ -1,0 +1,199 @@
+namespace eddatui
+
+priv struct EditorLine {
+    text: str,
+    ending: str,
+}
+
+/// Zero-based line and grapheme column.
+@derive(Copy, Eq)
+pub struct EditorPoint {
+    pub line: u64 = 0,
+    pub column: u64 = 0,
+}
+
+pub struct Editor {
+    priv caret: EditorPoint,
+    priv anchor: EditorPoint,
+    priv split: str,
+    priv leading: u64,
+    priv trailing: u64,
+    priv lines: Vec<EditorLine>,
+    priv changed: bool = false,
+    priv persisted: bool = false,
+}
+
+// Only LF terminates a line. Keep the CR in CRLF with its terminator.
+priv fn editor_lines(content: str) -> Vec<EditorLine> {
+    let lines = Vec.new<EditorLine>()
+    let start = 0u64
+    for i: u64 in 0..content.len() {
+        if content.byte(i) != 10 { continue }
+        let crlf = i > start && content.byte(i - 1) == 13
+        let end = if crlf { i - 1 } else { i }
+        lines.push(EditorLine { text: content[start..end].clone(), ending: if crlf { "\r\n" } else { "\n" } })
+        start = i + 1
+    }
+    lines.push(EditorLine { text: content[start..content.len()].clone(), ending: "" })
+    lines
+}
+
+/// Protect counts of lines at each end, including any final empty line.
+pub fn Editor.new(content: str, leading: u64 = 0, trailing: u64 = 0) -> Editor {
+    let lines = editor_lines(content)
+    let split = if lines.len() > 1 { lines[0].ending.clone() } else { "\n" }
+    let caret = EditorPoint { line: std.num.min(leading, lines.len() - 1) }
+    Editor { lines, split, caret, anchor: caret, leading, trailing }
+}
+
+pub fn Editor.editable(ed: Editor, line: u64) -> bool {
+    line >= ed.leading && line < ed.lines.len().saturating_sub(ed.trailing)
+}
+
+pub fn Editor.line_count(ed: Editor) -> u64 { ed.lines.len() }
+pub fn Editor.dirty(ed: Editor) -> bool { ed.changed }
+pub fn Editor.saved(ed: Editor) -> bool { ed.persisted }
+
+pub fn Editor.content(ed: Editor) -> str {
+    let out = ""
+    for i: u64 in 0..ed.lines.len() {
+        out.push(ed.lines[i].text)
+        out.push(ed.lines[i].ending)
+    }
+    out
+}
+
+pub fn Editor.cursor(ed: Editor) -> EditorPoint { ed.caret }
+
+priv fn editor_columns(ed: Editor, line: u64) -> u64 {
+    std.text.grapheme_count(ed.lines[line].text)
+}
+
+priv fn bounded_point(ed: Editor, point: EditorPoint) -> EditorPoint {
+    let line = std.num.min(point.line, ed.lines.len() - 1)
+    EditorPoint { line, column: std.num.min(point.column, editor_columns(ed, line)) }
+}
+
+pub fn Editor.select(mut ed: Editor, anchor: EditorPoint, caret: EditorPoint) {
+    ed.anchor = bounded_point(ed, anchor)
+    ed.caret = bounded_point(ed, caret)
+}
+
+pub fn Editor.set_cursor(mut ed: Editor, line: u64, column: u64) {
+    ed.caret = bounded_point(ed, EditorPoint { line, column })
+    ed.anchor = ed.caret
+}
+
+priv fn before(a: EditorPoint, b: EditorPoint) -> bool {
+    a.line < b.line || (a.line == b.line && a.column < b.column)
+}
+
+priv fn editor_byte(text: str, column: u64) -> u64 {
+    let at = 0u64
+    for _ in 0..column { at = std.text.next_grapheme(text, at) }
+    at
+}
+
+priv fn adjacent_point(ed: Editor, forward: bool) -> EditorPoint {
+    let point = ed.caret
+    if forward {
+        if point.column < editor_columns(ed, point.line) {
+            point.column += 1
+        } else if point.line + 1 < ed.lines.len() {
+            point.line += 1
+            point.column = 0
+        }
+    } else if point.column > 0 {
+        point.column -= 1
+    } else if point.line > 0 {
+        point.line -= 1
+        point.column = editor_columns(ed, point.line)
+    }
+    point
+}
+
+// Splice whole lines only when the edit crosses or inserts a newline.
+// The original terminator always follows the trailing fragment.
+priv fn edit_range(mut ed: Editor, lo: EditorPoint, hi: EditorPoint, text: str) {
+    if !ed.editable(lo.line) || !ed.editable(hi.line) { return }
+    if lo == hi && text.is_empty() { return }
+    let left = editor_byte(ed.lines[lo.line].text, lo.column)
+    let right = editor_byte(ed.lines[hi.line].text, hi.column)
+    let prefix = ed.lines[lo.line].text[0..left].clone()
+    let suffix = ed.lines[hi.line].text[right..ed.lines[hi.line].text.len()].clone()
+    let parts = editor_lines(text)
+    let last = parts.len() - 1
+    prefix.push(parts[0].text)
+    parts[0].text = move prefix
+    let caret = EditorPoint { line: lo.line + last, column: std.text.grapheme_count(parts[last].text) }
+    parts[last].text.push(suffix)
+    parts[last].ending = ed.lines[hi.line].ending.clone()
+    if lo.line == hi.line && last == 0 {
+        ed.lines[lo.line] = parts[0].clone()
+    } else {
+        let lines = ed.lines.slice(0, lo.line)
+        for i: u64 in 0..parts.len() { lines.push(parts[i].clone()) }
+        for i: u64 in hi.line + 1..ed.lines.len() { lines.push(ed.lines[i].clone()) }
+        ed.lines = move lines
+    }
+    ed.caret = caret
+    ed.anchor = caret
+    ed.changed = true
+    ed.persisted = false
+}
+
+priv fn replace_selection(mut ed: Editor, text: str) {
+    let a = ed.anchor
+    let b = ed.caret
+    if before(a, b) { edit_range(mut ed, a, b, text) }
+    else { edit_range(mut ed, b, a, text) }
+}
+
+pub fn Editor.handle(mut ed: Editor, move event: ScreenEvent, page_rows: u64 = 1) {
+    let at = ed.caret
+    match event {
+        .Paste { text } => if !text.is_empty() { replace_selection(mut ed, text) },
+        .Key { action } => match action {
+            .Character { code } => replace_selection(mut ed, std.text.from_scalar(code)),
+            .Select => {
+                let split = ed.split.clone()
+                replace_selection(mut ed, split)
+            },
+            .Backspace | .Delete => {
+                if ed.anchor != at {
+                    replace_selection(mut ed, "")
+                } else if action == .Backspace {
+                    let prev = adjacent_point(ed, false)
+                    edit_range(mut ed, prev, at, "")
+                } else {
+                    let next = adjacent_point(ed, true)
+                    edit_range(mut ed, at, next, "")
+                }
+            },
+            .Left | .Right => {
+                ed.caret = adjacent_point(ed, action == .Right)
+                ed.anchor = ed.caret
+            },
+            .Home => ed.set_cursor(at.line, 0),
+            .Up => ed.set_cursor(at.line.saturating_sub(1), at.column),
+            .Down => ed.set_cursor(at.line + 1, at.column),
+            .PageUp => ed.set_cursor(at.line.saturating_sub(page_rows), at.column),
+            .PageDown => ed.set_cursor(at.line.saturating_add(page_rows), at.column),
+            .End => ed.set_cursor(at.line, editor_columns(ed, at.line)),
+            _ => {},
+        },
+        _ => {},
+    }
+}
+
+/// The caller owns persistence. Any error leaves editor state unchanged.
+pub fn Editor.save<S: std.Storable, E>(
+    mut ed: Editor, mut sink: S, write: (mut S, str) -> Option<E>,
+) -> Option<E> {
+    let result = write(mut sink, ed.content())
+    if result is .None {
+        ed.changed = false
+        ed.persisted = true
+    }
+    result
+}

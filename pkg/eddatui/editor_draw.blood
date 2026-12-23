@@ -1,0 +1,92 @@
+namespace eddatui
+
+// Measure and paint controls as one visible placeholder each. Leave the
+// original bytes and grapheme boundaries intact for editing and saving.
+priv fn editor_width(text: str, start: u64, end: u64, method: ui.tokens.WidthMethod) -> u64 {
+    if terminal.has_term_hazard(text[start..end]) { return 1 }
+    ui.tokens.cluster_width_with(text, start, end, method)
+}
+
+// Shift only the active line, by entire clusters. Always reserve a caret cell.
+priv fn editor_scroll(text: str, column: u64, width: u64, method: ui.tokens.WidthMethod) -> (u64, u64) {
+    let at = 0u64
+    let cells = 0u64
+    for _ in 0..column {
+        if at == text.len() { break }
+        let end = std.text.next_grapheme(text, at)
+        cells += editor_width(text, at, end, method)
+        at = end
+    }
+    let reserved = if at == text.len() { 1u64 } else {
+        let end = std.text.next_grapheme(text, at)
+        std.num.max(1u64, editor_width(text, at, end, method))
+    }
+    let start = 0u64
+    while cells > width.saturating_sub(reserved) {
+        let end = std.text.next_grapheme(text, start)
+        cells -= editor_width(text, start, end, method)
+        start = end
+    }
+    (start, cells)
+}
+
+// Wcwidth and NoZwj can split one grapheme into several glyphs. Require
+// the entire grapheme to fit the current clip before submitting any piece.
+priv fn editor_text(
+    mut grid: terminal.Grid, text: str, start: u64, x: u64, y: u64, style: terminal.Style,
+) {
+    let at = start
+    let col = x
+    let right = grid.clip.right()
+    while at < text.len() && col < right {
+        let end = std.text.next_grapheme(text, at)
+        let width = editor_width(text, at, end, grid.width_method)
+        if width > right - col { break }
+        if col >= grid.clip.x.to_u64() && width > 0 {
+            if terminal.has_term_hazard(text[at..end]) {
+                let _ = terminal.put_str_clipped(mut grid, col, y, width, "�", style)
+            } else {
+                let _ = terminal.put_str_range(mut grid, col, y, width, text, at, end, style)
+            }
+        }
+        col += width
+        at = end
+    }
+}
+
+pub fn Editor.draw(
+    ed: Editor, mut grid: terminal.Grid, request: ui.tokens.Area, numbers: bool = true,
+    theme: Theme = Theme {}, depth: ColourDepth = .TrueColor,
+) {
+    terminal.set_cursor(mut grid, 0, 0, false)
+    let area = pane_bounds(grid, request)
+    let visible = area.intersect(terminal.clip_rect(grid))
+    if visible.is_empty() { return }
+    let first = (ed.caret.line + 1).saturating_sub(area.h.to_u64())
+    let digits = std.num.max(2u64, "${ed.line_count()}".len())
+    let gutter = if numbers && area.w.to_u64() > digits + 1 { digits + 1 } else { 0u64 }
+    let x = area.x.to_u64() + gutter
+    let width = area.right() - x
+    for y: u64 in visible.y.to_u64()..visible.bottom() {
+        if !nav_begin_row(mut grid, area, y) { continue }
+        let line = first + (y - area.y.to_u64())
+        if line < ed.line_count() {
+            let active = line == ed.caret.line
+            if gutter > 0 {
+                let label = "${line + 1}"
+                let ink = adapt_style(terminal.style_fg(if active { theme.accent } else { theme.muted }), depth)
+                let _ = terminal.put_str_clipped(mut grid, x - 1 - label.len(), y, label.len(), label, ink)
+            }
+            let text = ed.lines[line].text
+            let start = 0u64
+            if active {
+                let (offset, col) = editor_scroll(text, ed.caret.column, width, grid.width_method)
+                start = offset
+                if grid.clip.contains(x + col, y) { terminal.set_cursor(mut grid, x + col, y, true) }
+            }
+            let style = adapt_style(terminal.style_fg(if ed.editable(line) { theme.fg } else { theme.muted }), depth)
+            editor_text(mut grid, text, start, x, y, style)
+        }
+        terminal.pop_clip(mut grid)
+    }
+}

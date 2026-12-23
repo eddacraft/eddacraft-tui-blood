@@ -34,7 +34,10 @@ Forms, data navigation, overlays, notifications and animated feedback.
 - **Expected Outcome:** Preserve original line endings and surrounding read-only lines. Support dirty and saved states, cursor visibility, paging and line numbers. Keep file access optional and surface save failures without discarding edits.
 - **Validation:** `blood test -k editor_context` covers mixed line endings, multibyte edits, selections at protected boundaries, a failed save and a byte-for-byte no-edit round trip.
 - **Dependencies:** KIT-001
-- **Status:** Ready
+- Verification mapping: plans/verification/KIT-002.md
+- **Files:** pkg/eddatui/editor*.blood, docs/editor.md
+- **Evidence:** Run editor_context for byte preservation, guarded ranges, paging, wide cursors and typed failure with identical retry bytes. [Save callbacks](../../docs/editor.md) delegate storage to the caller.
+- **Status:** In Progress
 
 ### KIT-003: Navigate tables, trees and live logs
 
@@ -54,7 +57,10 @@ Forms, data navigation, overlays, notifications and animated feedback.
 - **Expected Outcome:** Support severity, custom icons, wrapping, placement, gaps and a visible count limit. Measure the same grapheme widths used for painting. Clip oversized content to the available area.
 - **Validation:** `blood test -k toast_stack` checks stacked heights, wide icons, joined emoji, narrow areas and overlay order before and after resize.
 - **Dependencies:** KIT-001
-- **Status:** Ready
+- Verification mapping: plans/verification/KIT-004.md
+- **Files:** pkg/eddatui/{toast*,overlay}.blood, docs/toasts.md
+- **Evidence:** Run toast_stack and form_focus for measured wrapping, six anchors, dismissal and a modal above [notifications](../../docs/toasts.md).
+- **Status:** In Progress
 
 ### KIT-005: Animate progress without extra state updates
 
@@ -65,4 +71,5 @@ Forms, data navigation, overlays, notifications and animated feedback.
 - Verification mapping: plans/verification/KIT-005.md
 - **Files:** pkg/eddatui/{progress*,spinner}.blood, docs/progress.md
 - **Evidence:** Use progress_clock to inspect [nine fixed-clock checks](../../pkg/eddatui/progress_tests.blood), including equal weighting, an unknown total, retargeting during the 250 ms ease and idle cancellation.
-- **Status:** In Progress
+- **Integration:** [PR #14](https://github.com/eddacraft/eddacraft-tui-blood/pull/14) at `448abcb`.
+- **Status:** Complete

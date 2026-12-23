@@ -61,9 +61,9 @@ the underlying toolkit already provides a primitive.
 | Custom components, responsive catalogue and charts | SPEC-003, SPEC-004 | [Partial](../examples/weather/weather_tests.blood). External renderer and [responsive components and charts](../docs/catalogue.md). HeatMap is a placeholder. Exact Rust styling unverified. |
 | Graph layout, selection, viewport and graph changes | FLOW-001, FLOW-002, FLOW-003 | Missing. [Geometry](../docs/flow.md) and [wrapped label](../docs/feasibility.md) probes only. |
 | Forms, wrappers, modals and overlays | KIT-001 | [Partial](../docs/forms.md). Focus, modal and palette traces on the headless grid. Live input unverified. |
-| Multiline editor and protected context | KIT-002 | Missing |
+| Multiline editor and protected context | KIT-002 | [Partial](../docs/editor.md). Protected edits, line endings and save outcomes. Live editing unverified. |
 | Data tables, trees and searchable logs | KIT-003 | [Partial](../docs/navigation.md). Stable selections, search and bounded painting on 10,000 rows. Live scrolling unverified. |
-| Toasts and stacked notifications | KIT-004 | Missing |
+| Toasts and stacked notifications | KIT-004 | [Partial](../docs/toasts.md). Wrapped, clipped notifications with overlay ordering. Live display unverified. |
 | Spinners, animations and parallel progress | KIT-005 | [Partial](../docs/progress.md). Fixed-clock tests for progress and animation. Live timing unverified. |
 | Large text banners | MEDIA-001 | [Partial](../docs/banner.md). Two block sizes and plain fallback. Limited glyph repertoire. |
 | Image fallback and terminal graphics | MEDIA-002, MEDIA-003 | [Partial](../docs/images.md). Text and half blocks. [Display probes](../docs/image-probe.md) use independent encoders. Blood graphics transport remains open. |
