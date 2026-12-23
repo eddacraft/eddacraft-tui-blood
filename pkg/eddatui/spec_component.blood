@@ -1,0 +1,51 @@
+namespace eddatui
+
+priv fn leaf_layout(_props: std.json.Value, _area: SpecArea, _count: u64) -> Vec<SpecArea> {
+    Vec.new<SpecArea>()
+}
+
+priv fn field_text(props: std.json.Value, key: str) -> str {
+    let .Some(value) = props.get_view(key) else { return "—" }
+    display_value(value)
+}
+
+priv fn paint_text(props: std.json.Value, area: SpecArea, mut grid: terminal.Grid) {
+    let _ = terminal.put_str_clipped(mut grid, area.x, area.y, area.width, field_text(props, "children"), terminal.style_fg(Theme {}.fg))
+}
+
+priv fn paint_status(props: std.json.Value, area: SpecArea, mut grid: terminal.Grid) {
+    let status = field_text(props, "status")
+    let label = field_text(props, "label")
+    let theme = Theme {}
+    let ink = if status == "warn" { theme.warning } else if status == "fail" { theme.error }
+        else if status == "pass" { theme.success } else { theme.info }
+    let _ = terminal.put_str_clipped(mut grid, area.x, area.y, area.width, "[$status] $label", terminal.style_fg(ink))
+}
+
+priv fn paint_metric(props: std.json.Value, area: SpecArea, mut grid: terminal.Grid) {
+    let label = field_text(props, "label")
+    let value = field_text(props, "value")
+    let _ = terminal.put_str_clipped(mut grid, area.x, area.y, area.width, "$label  $value", terminal.style_fg(Theme {}.accent))
+}
+
+priv fn table_line(mut grid: terminal.Grid, area: SpecArea, offset: u64, cells: std.json.Value, count: u64) {
+    let ink = if offset == 0 { Theme {}.info } else { Theme {}.fg }
+    let width = area.width / count
+    for i: u64 in 0..count {
+        let text = if cells.at_view(i) is .Some(value) { display_value(value) } else { "—" }
+        let _ = terminal.put_str_clipped(mut grid, area.x + i * width, area.y + offset, width, text, terminal.style_fg(ink))
+    }
+}
+
+priv fn paint_table(props: std.json.Value, area: SpecArea, mut grid: terminal.Grid) {
+    let .Some(columns) = props.get_view("columns") else { return }
+    if !columns.is_array() || columns.len() == 0 { return }
+    let count = std.num.min(columns.len(), std.num.max(1u64, area.width / 12))
+    table_line(mut grid, area, 0, columns, count)
+    let .Some(rows) = props.get_view("rows") else { return }
+    if !rows.is_array() { return }
+    for i: u64 in 0..std.num.min(rows.len(), area.height - 1) {
+        let .Some(row) = rows.at_view(i) else { break }
+        table_line(mut grid, area, i + 1, row, count)
+    }
+}

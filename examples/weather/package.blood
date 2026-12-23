@@ -1,0 +1,9 @@
+Package {
+    name: "weather"
+    entry: "weather.main"
+    caps: [.Env, .Stdio]
+    deps: [
+        Dep { name: "eddatui", caps: [.Env], allow_ffi: true }
+        Dep { name: "terminal", source: .Blood, caps: [.Env], allow_ffi: true }
+    ]
+}

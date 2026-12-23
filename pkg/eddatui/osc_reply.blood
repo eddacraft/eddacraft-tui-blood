@@ -1,0 +1,119 @@
+namespace eddatui
+
+@derive(Copy, Eq)
+pub enum OscPoll {
+    NeedMore,
+    Matched { caps: OscCapabilities },
+    Invalid,
+}
+
+/// Strict scanner for a single reply, separate from caller input routing.
+pub struct OscScanner {
+    priv pending: str,
+    priv poll: OscPoll,
+}
+
+pub fn osc_scanner() -> OscScanner {
+    OscScanner { pending: "", poll: .NeedMore }
+}
+
+priv const OSC_PREFIX: str = "\x1b]7501;?:"
+
+priv fn osc_name(name: str) -> bool {
+    if name.is_empty() { return false }
+    for i: u64 in 0..name.len() {
+        let b = name.byte(i)
+        if !std.text.is_ascii_alnum(b) && b != '_' && b != '-' { return false }
+    }
+    true
+}
+
+priv fn osc_parse(body: str) -> OscPoll {
+    let caps = OscCapabilities {}
+    for field in body.split_views(":") {
+        let pair = try { field.split_once("=")? } catch { NotFound {} => return .Invalid }
+        let key = pair.before
+        if !osc_name(key) || pair.after.is_empty() { return .Invalid }
+        if key != "states" && key != "kinds" { continue }
+        for item in pair.after.split_views(",") {
+            if !osc_name(item) { return .Invalid }
+            if key == "states" {
+                match item {
+                    "working" => caps.working = true,
+                    "idle" => caps.idle = true,
+                    "blocked" => caps.blocked = true,
+                    "done" => caps.done = true,
+                    "error" => caps.error = true,
+                    _ => {},
+                }
+            } else {
+                match item {
+                    "permission" => caps.permission = true,
+                    "question" => caps.question = true,
+                    "auth" => caps.auth = true,
+                    _ => {},
+                }
+            }
+        }
+    }
+    if !caps.working { return .Invalid }
+    .Matched { caps }
+}
+
+priv fn osc_step(mut scanner: OscScanner, b: u8) -> OscPoll {
+    let n = scanner.pending.len()
+    if n >= 1024 { return .Invalid }
+    if n < OSC_PREFIX.len() {
+        if b != OSC_PREFIX.byte(n) { return .Invalid }
+    } else if scanner.pending.byte(n - 1) == 27 {
+        if b != '\\' { return .Invalid }
+        return osc_parse(scanner.pending[OSC_PREFIX.len()..n - 1])
+    } else if b == 7 {
+        return osc_parse(scanner.pending[OSC_PREFIX.len()..])
+    } else if b != 27 && (b < 32 || b > 126) {
+        return .Invalid
+    }
+    scanner.pending.push_char(std.text.Char(b.to_u32()))
+    .NeedMore
+}
+
+/// Feed the next contiguous fragment. Further bytes after the terminator are invalid.
+pub fn OscScanner.feed(mut scanner: OscScanner, chunk: [u8]) -> OscPoll {
+    for b in chunk {
+        if scanner.poll != .NeedMore { scanner.poll = .Invalid; break }
+        scanner.poll = osc_step(mut scanner, b)
+    }
+    scanner.poll
+}
+
+// Consume just the first valid response. A rejected candidate can end with
+// the beginning of the next one, so retain an overlapping ESC or ESC ].
+priv fn osc_route(mut scanner: OscScanner, chunk: [u8], mut keys: std.bytes.Bytes) {
+    for i: u64 in 0..chunk.len() {
+        let b = chunk[i]
+        if scanner.pending.is_empty() && b != 27 { keys.push_byte(b); continue }
+        match osc_step(mut scanner, b) {
+            .NeedMore => {},
+            .Matched { caps } => {
+                scanner.pending = ""
+                keys.push_bytes(chunk[i + 1..])
+                scanner.poll = .Matched { caps }
+                return
+            },
+            .Invalid => {
+                if b == ']' && scanner.pending.ends_with("\x1b") {
+                    keys.push_str_range(scanner.pending, 0, scanner.pending.len() - 1)
+                    scanner.pending = "\x1b]"
+                } else {
+                    keys.push_str(scanner.pending)
+                    if b == 27 {
+                        scanner.pending = "\x1b"
+                    } else {
+                        scanner.pending = ""
+                        keys.push_byte(b)
+                    }
+                }
+            },
+        }
+    }
+}

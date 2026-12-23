@@ -1,0 +1,51 @@
+namespace eddatui
+
+/// One opt-in negotiation. The application supplies the clock and both byte streams.
+pub struct ProgramStatus {
+    priv target: OscTarget,
+    priv deadline: u64,
+    priv scanner: OscScanner,
+    priv active: bool = false,
+}
+
+/// Queue a query only for explicit opt-in on an interactive output stream.
+/// The absolute deadline uses the same monotonic units as receive.
+pub fn program_status(
+    target: OscTarget, enabled: bool, is_tty: bool, deadline: u64, mut out: str,
+) -> ProgramStatus {
+    let scanner = osc_scanner()
+    if enabled && is_tty { out.push(osc_query()) } else { scanner.poll = .Invalid }
+    ProgramStatus { target: target.clone(), deadline, scanner }
+}
+
+priv fn stop_scanning(mut s: ProgramStatus, mut keys: std.bytes.Bytes) {
+    keys.push_str(s.scanner.pending)
+    s.scanner.pending = ""
+    s.scanner.poll = .Invalid
+}
+
+/// Supply an empty chunk at the deadline if no bytes arrive.
+pub fn ProgramStatus.receive(mut s: ProgramStatus, now: u64, chunk: [u8], mut keys: std.bytes.Bytes) {
+    if s.scanner.poll == .NeedMore && now >= s.deadline { stop_scanning(mut s, mut keys) }
+    if s.scanner.poll == .NeedMore {
+        osc_route(mut s.scanner, chunk, mut keys)
+    } else {
+        keys.push_bytes(chunk)
+    }
+}
+
+/// Append an update only after successful negotiation.
+pub fn ProgramStatus.report(mut s: ProgramStatus, state: OscState, title: str, message: str, mut out: str) {
+    let .Matched { caps } = s.scanner.poll else { return }
+    if osc_supported(caps, state) is .Some(resolved) {
+        out.push(osc_encode(caps, s.target, resolved, title, message))
+        s.active = !(resolved is .Clear)
+    }
+}
+
+/// Close negotiation and clear any active entry. Repeated calls are harmless.
+pub fn ProgramStatus.finish(mut s: ProgramStatus, mut keys: std.bytes.Bytes, mut out: str) {
+    if s.active { out.push(osc_clear(s.target)) }
+    s.active = false
+    stop_scanning(mut s, mut keys)
+}

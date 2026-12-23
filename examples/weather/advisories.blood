@@ -1,0 +1,46 @@
+namespace weather
+
+priv struct Weather {
+    priv painted: std.json.Value = .Null,
+    priv laid_out: std.json.Value = .Null,
+}
+
+priv fn advisory_list() -> eddatui.SpecComponent<Weather> {
+    eddatui.SpecComponent<Weather> { paint: paint_advisories, layout: layout_readings }
+}
+
+priv fn advisory_rows(props: std.json.Value) -> u64 {
+    let .Some(items) = props.get_view("items") else { return 1 }
+    if items.is_array() { std.num.max(1u64, items.len()) } else { 1u64 }
+}
+
+priv fn advisory_line(props: std.json.Value, index: u64) -> str {
+    let .Some(items) = props.get_view("items") else { return "! —" }
+    if items.is_array() && items.len() == 0 { return "No advisories" }
+    let .Some(item) = items.at_view(index) else { return "! —" }
+    let .Some(message) = item.get_view("message") else { return "! —" }
+    let .Some(text) = message.as_str_view() else { return "! —" }
+    "! $text"
+}
+
+priv fn paint_advisories(mut state: Weather, props: std.json.Value, area: eddatui.SpecArea, mut grid: terminal.Grid) {
+    state.painted = props.clone()
+    for i: u64 in 0..std.num.min(advisory_rows(props), area.height) {
+        let line = advisory_line(props, i)
+        let _ = terminal.put_str_clipped(mut grid, area.x, area.y + i, area.width, line, terminal.style_fg(eddatui.Theme {}.warning))
+    }
+}
+
+// Place summary readings on single rows. The last child takes the rest.
+priv fn layout_readings(mut state: Weather, props: std.json.Value, area: eddatui.SpecArea, count: u64) -> Vec<eddatui.SpecArea> {
+    state.laid_out = props.clone()
+    let boxes = Vec.new<eddatui.SpecArea>()
+    let used = advisory_rows(props)
+    for i: u64 in 0..count {
+        let row = used + i
+        if row >= area.height { break }
+        let height = if i + 1 == count { area.height - row } else { 1u64 }
+        boxes.push(eddatui.SpecArea { x: area.x, y: area.y + row, width: area.width, height })
+    }
+    boxes
+}
