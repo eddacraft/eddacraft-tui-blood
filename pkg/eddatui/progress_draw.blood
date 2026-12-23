@@ -1,0 +1,112 @@
+namespace eddatui
+
+priv fn progress_label(text: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(text.len())
+    terminal.push_sanitized(mut out, text, false)
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+// Lay out the whole row, then restrict writes to intact cells in the parent clip.
+priv fn progress_row(
+    mut grid: terminal.Grid, row: ui.tokens.Area, text: str, ink: terminal.Style,
+    suffix: str = "", muted: terminal.Style = terminal.style_fg(.Default),
+) {
+    let safe = intact_span(grid, row)
+    if safe.is_empty() { return }
+    terminal.push_clip(mut grid, safe)
+    terminal.clear_rect(mut grid, safe, ink)
+    let y = row.y.to_u64()
+    let end = terminal.put_str_clipped(mut grid, row.x.to_u64(), y, row.w.to_u64(), text, ink)
+    if suffix != "" && end + 1 < row.right() {
+        let _ = terminal.put_str_fit(mut grid, end + 1, y, row.right() - end - 1, suffix, muted, .Right)
+    }
+    terminal.pop_clip(mut grid)
+}
+
+priv fn progress_bar_text(
+    fraction: Option<f64>, label: str, width: u64, method: ui.tokens.WidthMethod,
+) -> str {
+    let percent = if fraction is .Some(f) { "${(f * 100.0).to_u64()}%" } else { "--%" }
+    if width < 4 { return percent }
+    let left = width - 4
+    let text = ""
+    if label != "" && left >= 2 {
+        text = ui.tokens.fit_with("${progress_label(label)}:", left - 1, .Right, method)
+        text.push(" ")
+    }
+    let available = left.saturating_sub(ui.tokens.str_width_with(text, method))
+    if fraction is .Some(f) {
+        let cells = available.saturating_sub(1)
+        let filled = std.num.min(cells, (f * cells.to_f64()).to_u64())
+        text.push("█".repeat(filled))
+        text.push("░".repeat(cells - filled))
+        text.push(" ".repeat(available - cells))
+    } else {
+        text.push(" ".repeat(available))
+    }
+    text.push(" ".repeat(4 - percent.len()))
+    text.push(percent)
+    text
+}
+
+pub fn ProgressBar.draw(
+    bar: ProgressBar, mut grid: terminal.Grid, area: ui.tokens.Area, label: str,
+    theme: Theme, now_ns: u64, depth: ColourDepth = .TrueColor,
+) {
+    let row = pane_bounds(grid, area)
+    if row.is_empty() { return }
+    let text = progress_bar_text(bar.display_fraction(now_ns), label, row.w.to_u64(), grid.width_method)
+    progress_row(mut grid, terminal.rect(row.x.to_u64(), row.y.to_u64(), row.w.to_u64(), 1),
+        text, adapt_style(terminal.style_fg(theme.fg), depth))
+}
+
+priv fn progress_duration(ns: u64) -> str {
+    if ns < 1_000_000_000 { return "${ns / 1_000_000}ms" }
+    let seconds = ns / 1_000_000_000
+    if seconds < 60 { return "${seconds}s" }
+    "${seconds / 60}m ${seconds % 60}s"
+}
+
+priv fn progress_task_row(
+    mut grid: terminal.Grid, row: ui.tokens.Area, entry: ProgressEntry, theme: Theme,
+    now_ns: u64, depth: ColourDepth,
+) {
+    let elapsed = progress_duration(entry.stop_ns.unwrap_or(now_ns).saturating_sub(entry.start_ns))
+    let (status, colour) = match entry.outcome {
+        .Some(.Passed) => ("[ok]", theme.success),
+        .Some(.Failed) => ("[err]", theme.error),
+        .Some(.Interrupted) => ("[stop]", theme.warning),
+        .None => {
+            let total = if entry.total == 0 { "?" } else { "${entry.total}" }
+            ("[run] ${entry.current}/$total", theme.accent)
+        },
+    }
+    progress_row(mut grid, row, "$status $elapsed", adapt_style(terminal.style_fg(colour), depth),
+        entry.label, adapt_style(terminal.style_fg(theme.fg), depth))
+}
+
+/// Show the overall bar first, then timing and task rows as space permits.
+pub fn ParallelProgress.draw(
+    group: ParallelProgress, mut grid: terminal.Grid, area: ui.tokens.Area,
+    theme: Theme, now_ns: u64, depth: ColourDepth = .TrueColor,
+) {
+    let bounds = pane_bounds(grid, area)
+    if bounds.is_empty() { return }
+    group.overall.draw(mut grid, bounds, "Overall", theme, now_ns, depth)
+    if bounds.h < 2 { return }
+    let summary = group.summary(now_ns)
+    let eta = if summary.eta_ns is .Some(ns) { progress_duration(ns) } else { "--" }
+    let done = summary.total - summary.running
+    let line = "$done/${summary.total} done ${progress_duration(summary.elapsed_ns)} ETA $eta"
+    let muted = adapt_style(terminal.style_fg(theme.muted), depth)
+    for i: u64 in 1..bounds.h.to_u64() {
+        let row = terminal.rect(bounds.x.to_u64(), bounds.y.to_u64() + i, bounds.w.to_u64(), 1)
+        if i == 1 {
+            progress_row(mut grid, row, line, muted)
+        } else if i - 2 < summary.total {
+            progress_task_row(mut grid, row, group.entries[i - 2], theme, now_ns, depth)
+        } else {
+            progress_row(mut grid, row, "", muted)
+        }
+    }
+}

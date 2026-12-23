@@ -36,19 +36,16 @@ if !registry.validate(spec).is_empty() {
 
 The [registry](../pkg/eddatui/spec_registry.blood) matches type names
 exactly, including case. Registration returns `false` for any name in
-the [base catalogue](../pkg/eddatui/spec_validate.blood) or already
-registered by the application. The original renderer stays in place.
+the [built-in catalogue](catalogue.md), including the chart names and
+the HeatMap placeholder, or already registered by the application. The original renderer stays in place.
 This deliberately differs from the [Rust registry at 694ef32](https://github.com/eddacraft/eddacraft-tui/blob/694ef32d9cdef586d4d8a3bcb242318320c90c07/src/json_render/registry.rs),
 which replaces the earlier renderer.
 
-`registry.validate(spec)` checks the graph against the base names and
-successful registrations. Validation recognises all base names. This
-example uses the initial built-in renderers for `StatusBadge`,
-`MetricCard` and `Table`. The tests also use `Text`. When drawing without
-validation, an unknown type produces a sanitised, clipped
-`[Type: not available in terminal]` marker and the walker skips its
-children. A recognised name without an installed renderer has the same
-fallback.
+`registry.validate(spec)` checks the graph against built-ins and
+successful registrations. This example uses `StatusBadge`, `MetricCard`
+and `Table`. When drawing without validation, an unknown type produces
+a sanitised, clipped `[Type: not available in terminal]` marker and
+the walker skips its children.
 
 ## Draw and lay out the children
 

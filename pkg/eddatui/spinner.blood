@@ -1,0 +1,56 @@
+namespace eddatui
+
+@derive(Copy, Eq)
+pub enum SpinnerPreset { EddaCraft, Anvil }
+
+@derive(Copy, Eq)
+pub struct Spinner {
+    priv preset: SpinnerPreset,
+    priv start_ns: u64,
+    priv stop_ns: Option<u64> = .None,
+}
+
+pub fn Spinner.start(preset: SpinnerPreset, now_ns: u64) -> Spinner {
+    Spinner { preset, start_ns: now_ns }
+}
+
+pub fn Spinner.stop(mut spinner: Spinner, now_ns: u64) {
+    if spinner.stop_ns is .None { spinner.stop_ns = .Some(now_ns) }
+}
+
+priv fn spinner_interval(preset: SpinnerPreset) -> u64 {
+    match preset { .EddaCraft => 90_000_000, .Anvil => 110_000_000 }
+}
+
+pub fn Spinner.frame(spinner: Spinner, now_ns: u64) -> str {
+    let elapsed = spinner.stop_ns.unwrap_or(now_ns).saturating_sub(spinner.start_ns)
+    let index = elapsed / spinner_interval(spinner.preset)
+    match spinner.preset {
+        .EddaCraft => match index % 5 {
+            1 => "[=]", 2 => "[≡]", 3 => "[=]", _ => "[ ]",
+        },
+        .Anvil => match index % 4 {
+            0 => "-", 1 => "=", 2 => "I", _ => "‡",
+        },
+    }
+}
+
+/// The first frame boundary strictly after this tick, even after a late wake.
+pub fn Spinner.next_wake_ns(spinner: Spinner, now_ns: u64) -> Option<u64> {
+    if spinner.stop_ns is .Some(_) { return .None }
+    let interval = spinner_interval(spinner.preset)
+    let elapsed = now_ns.saturating_sub(spinner.start_ns)
+    progress_wake(now_ns, interval - elapsed % interval)
+}
+
+pub fn Spinner.draw(
+    spinner: Spinner, mut grid: terminal.Grid, area: ui.tokens.Area, label: str,
+    theme: Theme, now_ns: u64, depth: ColourDepth = .TrueColor,
+) {
+    let bounds = pane_bounds(grid, area)
+    if bounds.is_empty() { return }
+    let row = terminal.rect(bounds.x.to_u64(), bounds.y.to_u64(), bounds.w.to_u64(), 1)
+    let title = terminal.style_full(theme.accent, .Default, terminal.ATTR_BOLD)
+    progress_row(mut grid, row, spinner.frame(now_ns), adapt_style(title, depth),
+        progress_label(label), adapt_style(terminal.style_fg(theme.muted), depth))
+}

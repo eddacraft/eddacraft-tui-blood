@@ -25,7 +25,8 @@ Forms, data navigation, overlays, notifications and animated feedback.
 - Verification mapping: plans/verification/KIT-001.md
 - **Files:** pkg/eddatui/{form*,overlay*,palette}.blood, examples/widgets, docs/forms.md
 - **Evidence:** Replay form_focus and the [public widget consumer](../../examples/widgets/main.blood) for focus, help, input, clipping and two overlay levels. See [forms](../../docs/forms.md).
-- **Status:** In Progress
+- **Integration:** [PR #13](https://github.com/eddacraft/eddacraft-tui-blood/pull/13) at `61c5992`.
+- **Status:** Complete
 
 ### KIT-002: Edit text with read-only context
 
@@ -44,7 +45,8 @@ Forms, data navigation, overlays, notifications and animated feedback.
 - Verification mapping: plans/verification/KIT-003.md
 - **Files:** pkg/eddatui/{navigation,nav_tests,tree,table,log}.blood, examples/widgets, docs/navigation.md
 - **Evidence:** Run data_navigation with three 10,000-row cases and a fully expanded chain 10,000 nodes deep. See [navigation](../../docs/navigation.md) and the [consumer](../../examples/widgets/main.blood) for public construction.
-- **Status:** In Progress
+- **Integration:** [PR #13](https://github.com/eddacraft/eddacraft-tui-blood/pull/13) at `61c5992`.
+- **Status:** Complete
 
 ### KIT-004: Stack measured notifications
 
@@ -60,4 +62,7 @@ Forms, data navigation, overlays, notifications and animated feedback.
 - **Expected Outcome:** Provide spinner presets, progress bars, per-task outcomes and an aggregate view. Define elapsed time and ETA for known totals, preserve unknown totals and settle animations at the final value. Stop scheduled redraws when idle.
 - **Validation:** `blood test -k progress_clock` steps a fixed clock through start, retarget, interruption and completion. Check the reference 250 ms easing, repeated draws at one instant, unknown totals, zero work and the final idle frame.
 - **Dependencies:** QUAL-001
-- **Status:** Ready
+- Verification mapping: plans/verification/KIT-005.md
+- **Files:** pkg/eddatui/{progress*,spinner}.blood, docs/progress.md
+- **Evidence:** Use progress_clock to inspect [nine fixed-clock checks](../../pkg/eddatui/progress_tests.blood), including equal weighting, an unknown total, retargeting during the 250 ms ease and idle cancellation.
+- **Status:** In Progress

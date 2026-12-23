@@ -1,0 +1,133 @@
+namespace eddatui
+
+priv fn catalogue_heatmap(_props: std.json.Value, area: SpecArea, mut grid: terminal.Grid) {
+    marker(mut grid, area, "[HeatMap: placeholder]")
+}
+
+// Binding limits the input array to its first 1,000 entries before filtering.
+priv fn catalogue_samples(props: std.json.Value) -> Vec<f64> {
+    let points = Vec.new<f64>()
+    let .Some(data) = props.get_view("data") else { return points }
+    if !data.is_array() { return points }
+    for i: u64 in 0..data.len() {
+        let .Some(item) = data.at_view(i) else { break }
+        if catalogue_number(item) is .Some(n) { points.push(n) }
+    }
+    points
+}
+
+priv fn catalogue_line_row(value: f64, low: f64, high: f64, height: u64) -> u64 {
+    if low == high { return height / 2 }
+    // Opposite finite extremes can still overflow when subtracted.
+    let span = high - low
+    let fraction = if std.f64.is_finite(span) { (high - value) / span }
+        else { (high / 2.0 - value / 2.0) / (high / 2.0 - low / 2.0) }
+    ((height - 1).to_f64() * std.f64.clamp(fraction, 0.0, 1.0) + 0.5).to_u64()
+}
+
+// Step along the longer axis so steep segments leave no holes.
+priv fn catalogue_join(mut grid: terminal.Grid, x: u64, y: u64, to_x: u64, to_y: u64, style: terminal.Style) {
+    let dx = to_x - x
+    let dy = if to_y < y { y - to_y } else { to_y - y }
+    let steps = std.num.max(dx, dy)
+    let glyph = if dy == 0 { "─" } else if dy > dx { "│" } else if to_y < y { "╱" } else { "╲" }
+    for i: u64 in 1..steps {
+        let col = x + (i * dx + steps / 2) / steps
+        let delta = (i * dy + steps / 2) / steps
+        let row = if to_y < y { y - delta } else { y + delta }
+        catalogue_line(mut grid, col, row, 1, glyph, style)
+    }
+}
+
+priv fn catalogue_plot_line(props: std.json.Value, area: SpecArea, mut grid: terminal.Grid) {
+    let points = catalogue_samples(props)
+    if points.is_empty() { return }
+    let plot = area
+    if area.height > 1 && props.get_view("title") is .Some(value) {
+        let title = value.as_str() ?? ""
+        if !title.is_empty() {
+            catalogue_line(mut grid, area.x, area.y, area.width, title, terminal.style_fg(Theme {}.fg))
+            plot.y += 1
+            plot.height -= 1
+        }
+    }
+    let low = points[0]
+    let high = points[0]
+    for i: u64 in 1..points.len() {
+        low = std.f64.min(low, points[i])
+        high = std.f64.max(high, points[i])
+    }
+    let style = terminal.style_fg(Theme {}.info)
+    let n = std.num.min(area.width, points.len())
+    let divisor = std.num.max(1u64, n - 1)
+    let x = area.x
+    let y = plot.y
+    for i: u64 in 0..n {
+        let index = i * (points.len() - 1) / divisor
+        let col = area.x + i * (area.width - 1) / divisor
+        let row = plot.y + catalogue_line_row(points[index], low, high, plot.height)
+        if i > 0 { catalogue_join(mut grid, x, y, col, row, style) }
+        catalogue_line(mut grid, col, row, 1, "●", style)
+        x = col
+        y = row
+    }
+}
+
+priv struct CatalogueBar {
+    value: f64,
+    label: str,
+}
+
+priv fn catalogue_bars(props: std.json.Value, area: SpecArea, mut grid: terminal.Grid) {
+    let .Some(data) = props.get_view("data") else { return }
+    if !data.is_array() { return }
+    let bars = Vec.new<CatalogueBar>()
+    let high = 0.0f64
+    let labels = false
+    for i: u64 in 0..data.len() {
+        let .Some(item) = data.at_view(i) else { break }
+        let number = if item.is_object() { catalogue_number_field(item, "value") } else { catalogue_number(item) }
+        let .Some(n) = number else { continue }
+        let label = if item.get_view("label") is .Some(text) { text.as_str() ?? "" } else { "" }
+        if !label.is_empty() { labels = true }
+        let value = std.f64.max(n, 0.0)
+        high = std.f64.max(high, value)
+        bars.push(CatalogueBar { value, label })
+    }
+    let style = terminal.style_fg(Theme {}.info)
+    let height = if labels && area.height > 1 { area.height - 1 } else { area.height }
+    for i: u64 in 0..bars.len() {
+        let offset = i * 4
+        if offset >= area.width { break }
+        let x = area.x + offset
+        let width = std.num.min(3u64, area.width - offset)
+        let block = "█".repeat(width)
+        let size = if high > 0.0 { (bars[i].value / high * height.to_f64() + 0.5).to_u64() } else { 0u64 }
+        for y: u64 in (height - size)..height {
+            catalogue_line(mut grid, x, area.y + y, width, block, style)
+        }
+        if height < area.height {
+            catalogue_line(mut grid, x, area.y + height, width, bars[i].label, terminal.style_fg(Theme {}.fg))
+        }
+    }
+}
+
+priv fn catalogue_sparkline(props: std.json.Value, area: SpecArea, mut grid: terminal.Grid) {
+    let points = catalogue_samples(props)
+    let high = 0.0f64
+    for i: u64 in 0..points.len() { high = std.f64.max(high, points[i]) }
+    if high == 0.0 { return }
+    let blocks: Vec<str> = ["▁","▂","▃","▄","▅","▆","▇","█"]
+    let style = terminal.style_fg(Theme {}.info)
+    for i: u64 in 0..std.num.min(points.len(), area.width) {
+        let ratio = std.f64.max(0.0, points[i]) / high
+        let eighths = (ratio * area.height.to_f64() * 8.0 + 0.5).to_u64()
+        let y = area.y + area.height
+        while eighths > 0 {
+            y -= 1
+            let take = std.num.min(8u64, eighths)
+            catalogue_line(mut grid, area.x + i, y, 1, blocks[take - 1], style)
+            eighths -= take
+        }
+    }
+}

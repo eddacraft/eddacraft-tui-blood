@@ -16,7 +16,7 @@ priv fn clipped_area(request: SpecArea, parent: SpecArea) -> SpecArea {
 }
 
 priv fn marker(mut grid: terminal.Grid, area: SpecArea, text: str) {
-    let _ = terminal.put_str_clipped(mut grid, area.x, area.y, area.width, text, terminal.style_fg(Theme {}.muted))
+    catalogue_line(mut grid, area.x, area.y, area.width, text, terminal.style_fg(Theme {}.muted))
 }
 
 priv const DEPTH_LIMIT: u64 = 64;

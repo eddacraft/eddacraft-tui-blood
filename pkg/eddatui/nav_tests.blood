@@ -250,3 +250,16 @@ test "data_navigation NAV-LOG@1 highlights whole matching clusters within indivi
     assert terminal.attr_has(combined.cells[11].style.attr, terminal.ATTR_UNDERLINE)
     assert !terminal.attr_has(combined.cells[12].style.attr, terminal.ATTR_UNDERLINE)
 }
+
+test "data_navigation NAV-SORT@1 separates adjacent labels and leaves column starts fixed" {
+    let table = data_table(["Source", "State"])
+    assert table.replace([TableRow { id: "a", cells: ["runtime", "live"] }])
+    let grid = terminal.new_grid(12, 2)
+    assert table.draw(mut grid, terminal.rect(0, 0, 12, 2), Theme {}, .TrueColor) == 1
+    let frame = capture(grid, "")
+    assert frame.row(0) == "Sourc State"
+    assert frame.row(1) == "runti live"
+    assert table.replace([TableRow { id: "b", cells: ["ABCD界", "live"] }])
+    assert table.draw(mut grid, terminal.rect(0, 0, 12, 2), Theme {}, .TrueColor) == 1
+    assert capture(grid, "").row(1) == "ABCD  live"
+}

@@ -1,0 +1,56 @@
+namespace eddatui
+
+priv const PROGRESS_DURATION_NS: u64 = 250_000_000
+
+/// One explicit-clock transition. Reads at a given instant are repeatable.
+@derive(Copy)
+pub struct ProgressBar {
+    priv from: f64 = 0.0,
+    priv target: Option<f64> = .Some(0.0),
+    priv since_ns: u64 = 0,
+}
+
+pub fn ProgressBar.new() -> ProgressBar { ProgressBar {} }
+
+pub fn ProgressBar.fraction(bar: ProgressBar) -> Option<f64> { bar.target }
+
+pub fn ProgressBar.display_fraction(bar: ProgressBar, now_ns: u64) -> Option<f64> {
+    let .Some(target) = bar.target else { return .None }
+    let elapsed = now_ns.saturating_sub(bar.since_ns)
+    if now_ns >= bar.since_ns.saturating_add(PROGRESS_DURATION_NS) { return bar.target }
+    let t = elapsed.to_f64() / PROGRESS_DURATION_NS.to_f64()
+    .Some(bar.from + (target - bar.from) * t * (2.0 - t))
+}
+
+priv fn progress_target(mut bar: ProgressBar, target: Option<f64>, now_ns: u64) {
+    if target == bar.target { return }
+    bar.from = bar.display_fraction(now_ns).unwrap_or(0.0)
+    bar.since_ns = now_ns
+    bar.target = target
+}
+
+/// A zero total is indeterminate. A known count is clamped at the total.
+pub fn ProgressBar.set(mut bar: ProgressBar, current: u64, total: u64, now_ns: u64) {
+    if total == 0 {
+        progress_target(mut bar, .None, now_ns)
+    } else {
+        progress_target(mut bar, .Some(std.num.min(current, total).to_f64() / total.to_f64()), now_ns)
+    }
+}
+
+priv fn progress_wake(now_ns: u64, after_ns: u64) -> Option<u64> {
+    let wake = now_ns.saturating_add(after_ns)
+    if wake > now_ns { .Some(wake) } else { .None }
+}
+
+/// Absolute next redraw, with one last frame at the exact deadline.
+pub fn ProgressBar.next_wake_ns(bar: ProgressBar, now_ns: u64) -> Option<u64> {
+    if bar.target is .None || bar.target == .Some(bar.from) { return .None }
+    let remaining = bar.since_ns.saturating_add(PROGRESS_DURATION_NS).saturating_sub(now_ns)
+    progress_wake(now_ns, std.num.min(remaining, 16_000_000))
+}
+
+/// Stop interpolation and show the reported value immediately.
+pub fn ProgressBar.cancel(mut bar: ProgressBar) {
+    bar.from = bar.target.unwrap_or(0.0)
+}
