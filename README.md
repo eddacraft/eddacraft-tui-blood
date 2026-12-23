@@ -2,8 +2,8 @@
 
 An experimental native Blood terminal component library. Render a headless
 status screen, replay timed input and validate JSON dashboards without a
-terminal. Interactive sessions and installation from a Git revision remain on
-the [roadmap](plans/index.aps.md).
+terminal. Use an explicit full-screen session for interactive Linux applications.
+See the [roadmap](plans/index.aps.md) for platform and installation gaps.
 
 ## Run the example
 
@@ -54,11 +54,14 @@ grants both directly to `tui` and `terminal` for the toolkit's host bindings.
 The label path uses synthetic terminal capabilities and never opens a
 terminal or enters raw mode.
 
-The library tests use `.Fs` to read public JSON fixtures. This grant is
-limited to tests.
+The library also uses `ui.tokens` without capabilities for text width.
+Tests alone use `.Fs` for JSON fixtures and `.Process` to run the PTY observer.
 
 ## Build a screen
 
+- [Open a terminal session](docs/session.md), handle plain output and
+  restore the caller’s terminal.
+- [Measure styled text](docs/prepared.md) as UTF-8 chunks arrive.
 - [Choose a theme and colour depth](docs/shell.md) and compose a header,
   status badges and a footer. The caller supplies terminal facts.
 - [Parse and validate a dashboard](docs/spec.md) against the base vocabulary
@@ -89,6 +92,8 @@ git diff --exit-code -- package.lock
 blood test -k package_smoke
 blood test -k shell_theme
 blood test -k spec_parse
+blood test -k terminal_session
+blood test -k prepared_text
 python3 tests/consumer.py
 ```
 

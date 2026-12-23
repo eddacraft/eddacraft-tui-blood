@@ -52,11 +52,11 @@ the underlying toolkit already provides a primitive.
 | --- | --- | --- |
 | Styled snapshots and headless tests | BASE-002 | [Partial](../docs/frames.md). Owned cells, focus, cursor and timed events. Two Rust crops checked, full-screen parity unverified. |
 | Theme overrides, colour depth, shell and status badges | BASE-004 | [Partial](../pkg/eddatui/shell_tests.blood). Two themes and four colour depths. The example covers three status badges. |
-| Terminal detection, session lifecycle and recovery | TERM-001, TERM-003 | Missing |
+| Terminal detection, session lifecycle and recovery | TERM-001, TERM-003 | [Partial](../tests/terminal_session.py). Linux PTY recovery tested. Native Windows and macOS unverified. |
 | Screen navigation, keyboard, paste, mouse and wake handling | TERM-002 | Missing |
 | Optional CLI runner and plain output | TERM-004 | Missing |
 | OSC 7501 program status | TERM-005 | Missing |
-| Streaming text, cached layout and exclusions | TEXT-001, TEXT-002, TEXT-003 | Missing |
+| Streaming text, cached layout and exclusions | TEXT-001, TEXT-002, TEXT-003 | [Partial](../pkg/eddatui/prepared_tests.blood). Styled chunk measurement implemented. Layout and replay remain open. |
 | JSON graph validation, binding and sanitisation | SPEC-001, SPEC-002 | [Partial](../pkg/eddatui/spec_tests.blood). Three templates and catalogue names validated. Binding and sanitisation remain open. |
 | Custom components, responsive catalogue and charts | SPEC-003, SPEC-004 | Missing |
 | Graph layout, selection, viewport and graph changes | FLOW-001, FLOW-002, FLOW-003 | Missing |

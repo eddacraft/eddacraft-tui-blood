@@ -22,7 +22,10 @@ Lifecycle, key routing, pointer input, background work, platform qualification, 
 - **Expected Outcome:** A session owns raw mode, alternate screen, cursor, paste and optional mouse reporting. Nested users borrow the session or receive a clean refusal before changing modes. Recover after partial entry, normal exit, interruption, suspend/resume and a runtime trap where supported. Provide a plain path for pipes and unsupported terminals.
 - **Validation:** `blood test -k terminal_session` includes a child-process PTY transcript and before/after mode checks. Force an inner exit, failed entry and interruption. Confirm the outer session survives and final teardown runs once.
 - **Dependencies:** BASE-001
-- **Status:** Ready
+- Verification mapping: plans/verification/TERM-001.md
+- **Files:** `pkg/eddatui/session*.blood`, `examples/session_probe/`, `tests/terminal_session.py`, `docs/session.md`
+- **Evidence:** One Linux integration test passed nine private PTY and pipe cases including failed entry, interruption, suspend and trap cleanup. Other platforms remain unverified.
+- **Status:** In Progress
 
 ### TERM-002: Route input and schedule one update per tick
 

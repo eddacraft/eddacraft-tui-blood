@@ -1,0 +1,68 @@
+namespace session_probe
+
+priv fn refusal(move session: eddatui.Session) -> i32
+    needs { terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {
+    match move session {
+        .Active { host } => {
+            let _ = terminal.Host.close(move host)
+            0
+        },
+        .Plain => 0,
+        .Failed { code } => code,
+    }
+}
+
+priv fn wait_for_key(mut host: terminal.Host)
+    needs { terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {
+    let buf: [u8; 64] = [0; 64]
+    let deadline = host.now() + 10_000_000_000
+    loop {
+        let n = host.read(deadline, mut buf)
+        assert n > 0
+        if !host.last_read_was_report() { break }
+    }
+    assert buf[0] == 120
+}
+
+// The parent explicitly sends a key to trigger this native assertion.
+priv fn deliberate_trap(mode: str) {
+    assert mode != "trap"
+}
+
+priv fn exercise(mut host: terminal.Host, mode: str)
+    needs { terminal.HostSys, std.os.Libc, std.os.ExitCleanup, std.sys.Env } {
+    assert host.write(b"active")
+    if mode == "owner" || mode == "mouse" {
+        wait_for_key(mut host)
+        let inner = eddatui.open_session(mode != "mouse")
+        assert refusal(move inner) == std.os.EBUSY
+        assert host.write(b"outer")
+    }
+    wait_for_key(mut host)
+    deliberate_trap(mode)
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed, std.Overflow, std.os.Errno } {
+    let mode = std.sys.Env.var("EDDATUI_CASE") ?? ""
+    if mode == "" { return }
+    provide { terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {
+        if mode == "rollback" {
+            let fd = std.num.parse_i32(std.sys.Env.var("EDDATUI_READ_ONLY") ?? "")?
+            let rejected = eddatui.open_session_fds(0, fd, false)
+            assert refusal(move rejected) == std.os.EBADF
+            std.sys.Stdio.eprintln("rolled")
+            let buf = std.bytes.Bytes.new()
+            assert std.sys.Stdio.read_in(mut buf)? == 1
+        }
+        let session = eddatui.open_session(mode == "mouse")
+        match move session {
+            .Active { host } => {
+                exercise(mut host, mode)
+                assert terminal.Host.close(move host) == 0
+            },
+            .Plain => std.sys.Stdio.write_out("plain")?,
+            .Failed { code } => fail std.os.Errno { code },
+        }
+    }
+}

@@ -1,0 +1,145 @@
+namespace eddatui
+
+/// A half-open range of content clusters, followed by soft space and hard breaks.
+@derive(Copy, Eq)
+pub struct MeasuredWord {
+    pub first: u64,
+    pub end: u64,
+    pub width: u64 = 0,
+    pub whitespace_width: u64 = 0,
+    pub hard_breaks: u64 = 0,
+}
+
+/// UTF-8 byte range in raw, including any combining scalars.
+@derive(Copy, Eq)
+pub struct MeasuredCluster {
+    pub start: u64,
+    pub end: u64,
+    pub width: u64,
+    /// Style of the leading scalar.
+    pub run: u64,
+}
+
+/// A change of style at an absolute byte offset, even inside a grapheme.
+@derive(Copy, Eq)
+pub struct TextRun {
+    pub start: u64,
+    pub style: terminal.Style,
+}
+
+/// Prepared measurements are independent of line width and wrapping.
+pub struct PreparedText {
+    pub raw: str = "",
+    pub words: Vec<MeasuredWord> = Vec.new<MeasuredWord>(),
+    pub clusters: Vec<MeasuredCluster> = Vec.new<MeasuredCluster>(),
+    pub runs: Vec<TextRun> = Vec.new<TextRun>(),
+    pub method: ui.tokens.WidthMethod = .Unicode,
+    pub total_width: u64 = 0,
+    /// Actual renderer width queries over the lifetime of this buffer.
+    pub measurements: u64 = 0,
+}
+
+pub fn PreparedText.new(
+    input: str, method: ui.tokens.WidthMethod = .Unicode,
+    style: terminal.Style = terminal.style_fg(.Default),
+) -> PreparedText {
+    let p = PreparedText { method }
+    p.append(input, style)
+    p
+}
+
+priv fn measure(mut p: PreparedText, start: u64, end: u64) -> u64 {
+    p.measurements += 1
+    ui.tokens.cluster_width_with(p.raw, start, end, p.method)
+}
+
+// Leading whitespace needs an empty word. After that, breaks always attach to
+// the previous word, and spaces can attach until a break intervenes. Compare
+// indices since even a zero-width separator ends the previous word.
+priv fn starts_word(p: PreparedText, hard: bool, space: bool) -> bool {
+    let n = p.words.len()
+    if n == 0 { return true }
+    if hard { return false }
+    let last = p.words[n - 1]
+    last.hard_breaks > 0 || (!space && last.end < p.clusters.len())
+}
+
+priv fn add_cluster(mut p: PreparedText, start: u64, end: u64, extending: bool) {
+    let c = std.text.decode_char(p.raw, start).c
+    let hard = c == 13u32 || c == 10u32
+    let space = !hard && std.text.is_whitespace(std.text.Char(c))
+    let width = if hard { 0u64 } else { measure(mut p, start, end) }
+    let i = p.clusters.len()
+    let previous = 0u64
+    if extending {
+        // The lead scalar still determines the class, including CR becoming CRLF.
+        previous = p.clusters[i - 1].width
+        p.clusters[i - 1].width = width
+        p.clusters[i - 1].end = end
+    } else {
+        if starts_word(p, hard, space) {
+            p.words.push(MeasuredWord { first: i, end: i })
+        }
+        p.clusters.push(MeasuredCluster { start, end, width, run: p.runs.len() - 1 })
+    }
+
+    let last = p.words.len() - 1
+    if hard {
+        if !extending { p.words[last].hard_breaks += 1 }
+    } else if space {
+        p.words[last].whitespace_width = p.words[last].whitespace_width - previous + width
+    } else {
+        p.words[last].end = p.clusters.len()
+        p.words[last].width = p.words[last].width - previous + width
+    }
+    p.total_width = p.total_width - previous + width
+}
+
+/// Append a UTF-8 chunk. Only the last cluster can absorb new scalars.
+pub fn PreparedText.append(
+    mut p: PreparedText, chunk: str, style: terminal.Style = terminal.style_fg(.Default),
+) {
+    if chunk.len() == 0 { return }
+    let at = p.raw.len()
+    let count = p.runs.len()
+    if count == 0 || p.runs[count - 1].style != style {
+        p.runs.push(TextRun { start: at, style })
+    }
+    p.raw.push(chunk)
+    let n = p.clusters.len()
+    if n > 0 {
+        let start = p.clusters[n - 1].start
+        let end = std.text.cluster_bounded(p.raw, start, p.raw.len()).end
+        if end > at {
+            add_cluster(mut p, start, end, true)
+            at = end
+        }
+    }
+    while at < p.raw.len() {
+        let end = std.text.cluster_bounded(p.raw, at, p.raw.len()).end
+        add_cluster(mut p, at, end, false)
+        at = end
+    }
+}
+
+/// Reuse segmentation and styles when changing how a cluster occupies cells.
+pub fn PreparedText.set_method(mut p: PreparedText, method: ui.tokens.WidthMethod) {
+    if p.method == method { return }
+    p.method = method
+    p.total_width = 0
+    for i: u64 in 0..p.words.len() {
+        let word = p.words[i]
+        let limit = if i + 1 < p.words.len() { p.words[i + 1].first } else { p.clusters.len() }
+        word.width = 0
+        word.whitespace_width = 0
+        // Each forced break occupies exactly one zero-width cluster, including CRLF.
+        for j: u64 in word.first..(limit - word.hard_breaks) {
+            let cluster = p.clusters[j]
+            let width = measure(mut p, cluster.start, cluster.end)
+            p.clusters[j].width = width
+            if j < word.end { word.width += width } else { word.whitespace_width += width }
+        }
+        p.words[i] = word
+        p.total_width += word.width + word.whitespace_width
+    }
+}

@@ -22,7 +22,10 @@ Incremental measurement, line layout, exclusion zones, caching and a reproducibl
 - **Expected Outcome:** Separate prepared text from line layout. Carry incomplete word, grapheme and CRLF boundaries across appends, including empty chunks and style changes. Match the renderer's width policy and invalidate measurements if that policy changes.
 - **Validation:** `blood test -k prepared_text` compares one-shot and chunked input at every valid split for spaces, split CRLF, combining marks, CJK, flags, emoji modifiers and joined emoji. Counters show that completed prefixes stay measured.
 - **Dependencies:** BASE-002
-- **Status:** Ready
+- Verification mapping: plans/verification/TEXT-001.md
+- **Files:** `pkg/eddatui/prepared*.blood`, `docs/prepared.md`, manifests and lock
+- **Evidence:** Eight tests passed with 41 split pairs and 32 grid comparisons. Appends after 1 and 256 words both needed two width queries. This excludes segmentation and allocation.
+- **Status:** In Progress
 
 ### TEXT-002: Lay out text around moving shapes
 
