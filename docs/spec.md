@@ -57,15 +57,16 @@ text before showing them in a terminal.
 ## Reproduce the checks
 
 After [workspace setup](../README.md#run-the-example), run
-`blood test -k spec_parse`. Only the tests request filesystem access.
-They use the four JSON files copied without changes from the Apache-2.0
+`blood test -k spec_parse`. The parser takes a string.
+Its tests read the four JSON files copied without changes from the
 [eddacraft-tui 0.6.0 fixtures](https://github.com/eddacraft/eddacraft-tui/tree/694ef32d9cdef586d4d8a3bcb242318320c90c07/tests/fixtures/json_render).
-To compare them with a sibling Rust checkout, run the following from the
-Blood repository root.
+See [attribution and licence details](attribution.md). To compare the
+fixtures with a sibling Rust checkout, run the following from the Blood
+repository root.
 
 ```sh
 rev=694ef32d9cdef586d4d8a3bcb242318320c90c07
 for fixture in tests/fixtures/json_render/*.json; do
-  git -C ../eddacraft-tui show "$rev:$fixture" | cmp - "$fixture" || exit 1
+  git -C ../eddacraft-tui show "${rev}:$fixture" | cmp - "$fixture" || exit 1
 done
 ```

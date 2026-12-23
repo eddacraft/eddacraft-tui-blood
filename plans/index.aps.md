@@ -15,7 +15,7 @@ text, resizing or terminal recovery. We will use these checks to judge the port.
 - [x] Replaying the same input and clock trace yields the same styled cells and focus.
 - [x] Streaming text, a data-bound dashboard and a graph probe have reproducible results.
 - [x] Every claimed interactive platform has native input and teardown evidence.
-- [ ] A clean installation reproduces the documented examples and limitations.
+- [x] A [clean installation](../docs/installation.md) reproduces the documented examples and limitations.
 
 ## Modules
 

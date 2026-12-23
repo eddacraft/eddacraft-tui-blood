@@ -36,7 +36,7 @@ configure an interactive executable. Both dependencies need `.Env` and
 `allow_ffi: true`. Provide `terminal.HostSys`, `std.os.Libc` and
 `std.os.ExitCleanup` in the executable. The empty local FFI symbol list
 allows this wiring without declaring any new external symbols. The probe
-uses `.Stdio` for markers and plain output. Only library tests request
+uses `.Stdio` for markers and plain output. Library tests request
 `.Process` for the Python observer. Headless rendering never calls the
 session entry points.
 
