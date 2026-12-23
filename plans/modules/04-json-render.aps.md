@@ -34,7 +34,10 @@ The public [JSON fixtures](https://github.com/eddacraft/eddacraft-tui/tree/694ef
 - **Expected Outcome:** Resolve nested `$data` references with a defined missing-value fallback. Before layout or painting, sanitise nested strings and keys, limit per-area text and cap collections at 1,000 entries. Bound depth at 64 and visits at 4,096 even for shared subtrees. Degrade predictably on invalid props or exhausted budgets.
 - **Validation:** `blood test -k spec_bounds` checks missing, null and wrong-type data, terminal control sequences, oversized collections, cycles and repeated children. Assert bounded visits and control-free display values at the component boundary.
 - **Dependencies:** SPEC-001
-- **Status:** Ready
+- Verification mapping: plans/verification/SPEC-002.md
+- **Files:** `pkg/eddatui/spec_bind*.blood`, `pkg/eddatui/spec_walk*.blood`, `docs/binding.md`
+- **Evidence:** Ten tests cover both callback boundaries, long paths, sanitised collisions, depth and visit limits. A shared graph stops at 4,096 visits including a single final marker. The application owns paint within the assigned area.
+- **Status:** In Progress
 
 ### SPEC-003: Prove application-defined components with live data
 

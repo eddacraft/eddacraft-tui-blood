@@ -1,0 +1,11 @@
+Package {
+    name: "graph_probe"
+    entry: "graph_probe.main"
+    caps: [.Env, .Stdio]
+    test_caps: [.Fs]
+    deps: [
+        Dep { name: "eddatui", caps: [.Env], allow_ffi: true }
+        Dep { name: "terminal", source: .Blood, caps: [.Env], allow_ffi: true }
+        Dep { name: "mermaid", source: .Blood }
+    ]
+}

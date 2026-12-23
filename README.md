@@ -55,7 +55,8 @@ The label path uses synthetic terminal capabilities and never opens a
 terminal or enters raw mode.
 
 The library also uses `ui.tokens` without capabilities for text width.
-Tests alone use `.Fs` for JSON fixtures and `.Process` to run the PTY observer.
+The graph probe adds Mermaid as an example dependency. Tests alone use
+`.Fs` for fixtures and `.Process` to run the PTY observer.
 
 ## Build a screen
 
@@ -65,8 +66,11 @@ Tests alone use `.Fs` for JSON fixtures and `.Process` to run the PTY observer.
 - [Choose a theme and colour depth](docs/shell.md) and compose a header,
   status badges and a footer. The caller supplies terminal facts.
 - [Parse and validate a dashboard](docs/spec.md) against the base vocabulary
-  or a set of names supplied by the application. Data binding and rendering
-  are separate roadmap items.
+  or a set of names supplied by the application.
+- [Bind data and render components](docs/binding.md) with bounded traversal
+  and sanitised display values.
+- [Replay five Mermaid graphs](docs/flow.md) and inspect how conversion to
+  terminal cells affects labels and edges. This is an experimental probe.
 
 ## Compare frames
 
@@ -92,6 +96,8 @@ git diff --exit-code -- package.lock
 blood test -k package_smoke
 blood test -k shell_theme
 blood test -k spec_parse
+blood test -k spec_bounds
+blood test -k graph_probe
 blood test -k terminal_session
 blood test -k prepared_text
 python3 tests/consumer.py

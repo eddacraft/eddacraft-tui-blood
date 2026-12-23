@@ -25,7 +25,8 @@ Lifecycle, key routing, pointer input, background work, platform qualification, 
 - Verification mapping: plans/verification/TERM-001.md
 - **Files:** `pkg/eddatui/session*.blood`, `examples/session_probe/`, `tests/terminal_session.py`, `docs/session.md`
 - **Evidence:** One Linux integration test passed nine private PTY and pipe cases including failed entry, interruption, suspend and trap cleanup. Other platforms remain unverified.
-- **Status:** In Progress
+- **Integration:** [PR #6](https://github.com/eddacraft/eddacraft-tui-blood/pull/6) at `eaf6d08`.
+- **Status:** Complete
 
 ### TERM-002: Route input and schedule one update per tick
 

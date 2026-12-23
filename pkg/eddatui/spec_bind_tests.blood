@@ -1,0 +1,27 @@
+namespace eddatui
+
+test "spec_bounds BIND-PATH@1 singleton references traverse immutable objects and arrays" {
+    let data = std.json.Value.parse(r#"{"checks":[{"name":"pass"},false,null],"raw":{"$data":"checks.0.name"},"0":"zero"}"#)?
+    let props = std.json.Value.parse(r#"{"rows":[[{"$data":".checks..0.name."},{"$data":"checks.1"}]],"id":{"$data":"0"},"whole":{"$data":""},"raw":{"$data":"raw"},"literal":{"$data":"0","x":{"$data":"0"}},"number":{"$data":1},"bad":[{"$data":"checks.2"},{"$data":"checks.4"},{"$data":"checks.x"},{"$data":"checks.1.x"},{"$data":"absent"},{"$data":"checks.18446744073709551616"}]}"#)?
+    let original_data = data.encode()
+    let original_props = props.encode()
+    let area = SpecArea { width: 20, height: 1 }
+    let bound = bind_props(props, data, area)
+    assert bound.get("rows")?.encode() == r#"[["pass",false]]"#
+    assert display_value(bound.get("id")?) == "zero"
+    assert bound.get("whole")? == data
+    assert bound.get("raw")? == data.get("raw")?
+    assert bound.get("literal")?.encode() == r#"{"$data":"0","x":"zero"}"#
+    assert bound.get("number")? == props.get("number")?
+    assert bound.get("bad")?.encode() == "[null,null,null,null,null,null]"
+    assert display_value(bound.get("bad")?.at(4)?) == "—"
+    assert data.encode() == original_data && props.encode() == original_props
+}
+
+test "spec_bounds BIND-LIMIT@1 BIND-PATH@1 long paths cannot alias the prefix or read past the limit" {
+    let prefix = "界".repeat(1024)
+    let data = std.json.Value.parse(r#"{"KEY":true,"KEYx":false}"#.replace("KEY", prefix))?
+    let props = std.json.Value.parse(r#"{"ok":{"$data":"KEY"},"over":{"$data":"KEYx"}}"#.replace("KEY", prefix))?
+    let bound = bind_props(props, data, SpecArea { width: 1, height: 1 })
+    assert bound.encode() == r#"{"ok":true,"over":null}"#
+}

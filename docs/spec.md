@@ -50,8 +50,8 @@ stack, independently of the standard decoder's JSON nesting limit.
 
 Use `catalogue.insert("MyComponent")` before validation to accept a custom
 name. Name recognition alone provides no renderer. Missing display props
-and unresolved data references are allowed. Binding, display sanitisation
-and rendering happen separately. Treat values and diagnostics as untrusted
+and unresolved data references are allowed. [Binding, display sanitisation
+and rendering](binding.md) happen separately. Treat values and diagnostics as untrusted
 text before showing them in a terminal.
 
 ## Reproduce the checks

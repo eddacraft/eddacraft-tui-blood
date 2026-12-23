@@ -25,7 +25,8 @@ Incremental measurement, line layout, exclusion zones, caching and a reproducibl
 - Verification mapping: plans/verification/TEXT-001.md
 - **Files:** `pkg/eddatui/prepared*.blood`, `docs/prepared.md`, manifests and lock
 - **Evidence:** Eight tests passed with 41 split pairs and 32 grid comparisons. Appends after 1 and 256 words both needed two width queries. This excludes segmentation and allocation.
-- **Status:** In Progress
+- **Integration:** [PR #6](https://github.com/eddacraft/eddacraft-tui-blood/pull/6) at `eaf6d08`.
+- **Status:** Complete
 
 ### TEXT-002: Lay out text around moving shapes
 

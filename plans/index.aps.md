@@ -57,9 +57,9 @@ the underlying toolkit already provides a primitive.
 | Optional CLI runner and plain output | TERM-004 | Missing |
 | OSC 7501 program status | TERM-005 | Missing |
 | Streaming text, cached layout and exclusions | TEXT-001, TEXT-002, TEXT-003 | [Partial](../pkg/eddatui/prepared_tests.blood). Styled chunk measurement implemented. Layout and replay remain open. |
-| JSON graph validation, binding and sanitisation | SPEC-001, SPEC-002 | [Partial](../pkg/eddatui/spec_tests.blood). Three templates and catalogue names validated. Binding and sanitisation remain open. |
+| JSON graph validation, binding and sanitisation | SPEC-001, SPEC-002 | [Partial](../pkg/eddatui/spec_tests.blood). Three templates validated. [Binding tests](../pkg/eddatui/spec_walk_tests.blood) cover sanitisation and traversal limits. Catalogue rendering remains open. |
 | Custom components, responsive catalogue and charts | SPEC-003, SPEC-004 | Missing |
-| Graph layout, selection, viewport and graph changes | FLOW-001, FLOW-002, FLOW-003 | Missing |
+| Graph layout, selection, viewport and graph changes | FLOW-001, FLOW-002, FLOW-003 | Missing. [Geometry probe](../docs/flow.md) only. |
 | Forms, wrappers, modals and overlays | KIT-001 | Missing |
 | Multiline editor and protected context | KIT-002 | Missing |
 | Data tables, trees and searchable logs | KIT-003 | Missing |
