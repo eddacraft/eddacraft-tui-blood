@@ -1,0 +1,7 @@
+namespace label
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let frame = eddatui.label("eddacraft", 16u16, 2u16)
+    std.sys.Stdio.write_out(frame.row(0u64))?
+    std.sys.Stdio.write_out("\n")?
+}

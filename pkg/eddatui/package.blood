@@ -1,0 +1,5 @@
+Package {
+    name: "eddatui"
+    caps: [.Env]
+    deps: [Dep { name: "tui", source: .Blood, caps: [.Env], allow_ffi: true }]
+}

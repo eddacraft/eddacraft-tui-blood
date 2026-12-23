@@ -1,0 +1,18 @@
+namespace eddatui
+
+/// A rendered headless label. Rows use zero-based indices.
+pub struct Label {
+    app: tui.TestApp<u32>,
+}
+
+/// Draw untrusted text into a fixed-size grid without opening a terminal.
+pub fn label(text: str, cols: u16, rows: u16) -> Label {
+    let app = tui.TestApp.new<u32>(cols, rows)
+    let _ = app.draw() { v => v.text_untrusted(text); }
+    Label { app }
+}
+
+/// Return the visible text of a row without trailing spaces.
+pub fn Label.row(frame: Label, index: u64) -> str {
+    frame.app.row(index)
+}

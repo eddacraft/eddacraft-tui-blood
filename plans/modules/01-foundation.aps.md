@@ -21,7 +21,10 @@ Package boundaries, test fixtures, continuous integration and a small screen usi
 - **Intent:** Prove a new Blood application can depend on the library.
 - **Expected Outcome:** Pin a released Blood toolchain, commit manifests and lock data, and document the required capabilities and FFI grants. A separate example imports the package and draws a label into a headless grid using only public APIs. Importing the package must leave terminal modes unchanged.
 - **Validation:** `blood check && blood test -k package_smoke` from a clean checkout. Build the documented example and verify its label and exit status without a TTY.
-- **Status:** Ready
+- Verification mapping: plans/verification/BASE-001.md
+- **Files:** `pkg/eddatui/`, `examples/label/`, `workspace.blood`, `package.lock`, `tests/consumer.py`, `README.md`
+- **Evidence:** Linux x86-64 with Blood 0.0.19 and Clang 20.1.8 passed one package test and both consumer checks without skips. Interactive platforms remain unverified.
+- **Status:** In Progress
 
 ### BASE-002: Compare cells, styles and input deterministically
 
