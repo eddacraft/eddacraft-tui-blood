@@ -50,7 +50,7 @@ the underlying toolkit already provides a primitive.
 
 | Capability | APS items | Current parity |
 | --- | --- | --- |
-| Styled snapshots and headless tests | BASE-002 | Missing |
+| Styled snapshots and headless tests | BASE-002 | [Partial](../docs/frames.md). Owned cells, focus, cursor and timed events. Two Rust crops checked, full-screen parity unverified. |
 | Theme overrides, colour depth, shell and status badges | BASE-004 | Missing |
 | Terminal detection, session lifecycle and recovery | TERM-001, TERM-003 | Missing |
 | Screen navigation, keyboard, paste, mouse and wake handling | TERM-002 | Missing |

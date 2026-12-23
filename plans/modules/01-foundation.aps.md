@@ -24,7 +24,8 @@ Package boundaries, test fixtures, continuous integration and a small screen usi
 - Verification mapping: plans/verification/BASE-001.md
 - **Files:** `pkg/eddatui/`, `examples/label/`, `workspace.blood`, `package.lock`, `tests/consumer.py`, `README.md`
 - **Evidence:** Linux x86-64 with Blood 0.0.19 and Clang 20.1.8 passed one package test and both consumer checks without skips. Interactive platforms remain unverified.
-- **Status:** In Progress
+- **Integration:** [PR #2](https://github.com/eddacraft/eddacraft-tui-blood/pull/2) at `b5eb645`.
+- **Status:** Complete
 
 ### BASE-002: Compare cells, styles and input deterministically
 
@@ -32,7 +33,10 @@ Package boundaries, test fixtures, continuous integration and a small screen usi
 - **Expected Outcome:** A reusable harness captures graphemes, continuation cells, foreground, background, modifiers, focus and cursor. It accepts synthetic events, explicit dimensions and controlled time. Store a small set of public reference frames with source revision, provenance and regeneration steps.
 - **Validation:** `blood test -k frame_harness` detects deliberate single-cell style, width and cursor differences. Identical event traces produce identical captures on repeat runs.
 - **Dependencies:** BASE-001
-- **Status:** Ready
+- Verification mapping: plans/verification/BASE-002.md
+- **Files:** `pkg/eddatui/frame.blood`, `pkg/eddatui/frame_tests.blood`, `docs/frames.md`, manifests and lockfile
+- **Evidence:** Six native frame tests passed without skips on Linux x86-64. Both 12-cell reference crops matched, and replay detected isolated width, style, focus and cursor changes.
+- **Status:** In Progress
 
 ### BASE-003: Check contributions in a clean environment
 
@@ -40,7 +44,10 @@ Package boundaries, test fixtures, continuous integration and a small screen usi
 - **Expected Outcome:** Document local commands and run pinned toolchain checks, tests and APS lint on pull requests. Use read-only permissions and public inputs. Keep skipped platform checks visible.
 - **Validation:** `aps lint --strict && blood check && blood test` locally. Confirm the same checks run on a pull request without repository secrets and that a failing fixture fails the test job.
 - **Dependencies:** BASE-001
-- **Status:** Ready
+- Verification mapping: plans/verification/BASE-003.md
+- **Files:** `.github/workflows/check.yml`, `scripts/install-tools.sh`, `README.md`
+- **Evidence:** [Negative control](https://github.com/eddacraft/eddacraft-tui-blood/actions/runs/51260280549) failed on `ci_rejects_failing_fixture` after setup, lint and package checks passed. The probe was closed unmerged. Linux arm64, macOS, Windows and live consoles are skipped.
+- **Status:** In Progress
 
 ### BASE-004: Render a themed shell and status screen
 

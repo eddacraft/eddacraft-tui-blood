@@ -14,9 +14,7 @@ tool directory outside the checkout.
 
 ```sh
 tools=$(mktemp -d)
-curl -fL https://github.com/anomalyco/blood/releases/download/v0.0.19/blood-0.0.19-linux-x86_64.tar.gz -o "$tools/blood.tgz"
-echo "1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8  $tools/blood.tgz" | sha256sum -c - &&
-  tar -xzf "$tools/blood.tgz" -C "$tools" --exclude='*/std-archive/*'
+bash scripts/install-tools.sh "$tools"
 export PATH="$tools:$PATH"
 blood --version
 blood pkg fetch
@@ -38,24 +36,35 @@ binary has a version suffix, set `BLOOD_CC` to its absolute path.
 headless driver. Call `frame.row(index)` with a zero-based row index to read
 the text without trailing spaces.
 
-The example uses `.Stdio` for stdout. Blood requires `.Env` and
-`allow_ffi: true` on the consumer's edge to `eddatui` and the library's edge
-to `tui`. The [workspace](workspace.blood) grants both through `tui` to
-`terminal` for its host bindings. These grants cover the dependency graph.
+The example uses `.Stdio` for stdout. Its dependency on `eddatui` grants
+`.Env` and `allow_ffi: true`. The [library manifest](pkg/eddatui/package.blood)
+grants both directly to `tui` and `terminal` for the toolkit's host bindings.
 The label path uses synthetic terminal capabilities and never opens a
 terminal or enters raw mode.
 
+## Compare frames
+
+Use the [frame harness](docs/frames.md) to compare cells, styles, focus
+and cursor state with synthetic input and a controlled clock. Run
+`blood test -k frame_harness` for the public reference samples and
+single-cell difference tests.
+
 ## Check the checkout
 
-Use Python 3.11+ on Linux for the process tests and APS 0.9.0 for plan lint.
+Pull requests run on Linux x86-64 with Python 3.11+ for the process tests.
+The installer above verifies the Blood and APS 0.9.0 release archives.
+The workflow skips Linux arm64, macOS, Windows and live console checks.
 Run `blood check` first after editing sources so frozen commands see the
 accepted checkout.
 
 ```sh
-blood check && blood test -k package_smoke
+blood pkg fetch
+export BLOOD_NO_VERDICT_CACHE=1
+aps lint --strict && blood check && blood test
 blood --frozen check
+git diff --exit-code -- package.lock
+blood test -k package_smoke
 python3 tests/consumer.py
-aps lint --strict
 ```
 
 The process tests build the example in a temporary directory, check exact
