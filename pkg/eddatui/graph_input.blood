@@ -1,16 +1,21 @@
 namespace eddatui
 
+priv fn graph_box_contains(view: GraphView, i: u64, x: i64, y: i64) -> bool {
+    let r = view.boxes[i]
+    let a = project_graph(view, r.x, r.y)
+    let b = project_graph(view, r.right(), r.bottom())
+    a.x <= x && x <= b.x && a.y <= y && y <= b.y
+}
+
 priv fn graph_target(graph: Graph, col: u32, row: u32) -> Option<u64> {
     let x = col.to_i64()
     let y = row.to_i64()
-    if !graph_visible(graph.view, x, y, 1) { return .None }
+    if !graph_visible(graph.view, x, y, 1) || graph.elision_at(col, row) { return .None }
     let i = graph.view.boxes.len()
     while i > 0 {
         i -= 1
-        let r = graph.view.boxes[i]
-        let a = project_graph(graph.view, r.x, r.y)
-        let b = project_graph(graph.view, r.right(), r.bottom())
-        if a.x <= x && x <= b.x && a.y <= y && y <= b.y { return .Some(i) }
+        if graph_hidden(graph, i) { continue }
+        if graph_box_contains(graph.view, i, x, y) { return .Some(i) }
     }
     .None
 }
@@ -29,7 +34,13 @@ pub fn Graph.key(mut graph: Graph, action: KeyAction) {
         if graph.selected_node is .Some(i) {
             next = if action == .Next { (i + 1) % count } else { (i + count - 1) % count }
         }
-        graph.selected_node = .Some(next)
+        for step: u64 in 0..count {
+            if !graph_hidden(graph, next) {
+                graph.selected_node = .Some(next)
+                return
+            }
+            next = if action == .Next { (next + 1) % count } else { (next + count - 1) % count }
+        }
     } else if action == .Select && graph.selected() is .Some(key) {
         let pane = graph.view.pane
         let _ = graph.zoom_to_read(key, pane)
@@ -64,6 +75,10 @@ pub fn Graph.pointer(mut graph: Graph, mouse: terminal.Event) {
         if kind == terminal.MOUSE_PRESS { graph.drag = .None }
         if !graph_visible(graph.view, x, y, 1) { return }
         if kind == terminal.MOUSE_PRESS {
+            if graph.elision_at(col, row) {
+                let _ = graph.expand_elision()
+                return
+            }
             let node = graph_target(graph, col, row)
             if node.is_some() { graph.selected_node = node }
             graph.drag = .Some(GraphDrag { node, x, y })

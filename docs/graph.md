@@ -2,8 +2,9 @@
 
 The [graph example](../examples/graph/main.blood) opens a four-node
 diamond. Press Tab twice to select B, then Enter to centre its label.
-Click C or drag its box to move it. Press `f` to fit the diagram again.
-On exit the example prints the selected key. A pipe gets a plain 80 × 24
+Click C to select it or drag its box to move it. Press `f` to fit the
+diagram again. On a successful interactive exit the example prints the
+selected key if there is a selection. A pipe gets a plain 80 × 24
 transcript without terminal controls.
 
 From a [configured checkout](../README.md), run the following.
@@ -68,6 +69,11 @@ callback result and close status. Check both. The `.Plain` and
 attempted entry inside an existing session leaves the owner in control.
 Grid rendering and hit testing have no terminal side effects.
 
+Use [graph history and detail](history.md) to drill down into another
+page, return to the saved camera, review a refresh, follow dependencies
+or hide and expand nodes. These are application APIs. The four-node
+example above keeps its original input bindings.
+
 ## Bounds and evidence
 
 This viewer targets small generated flowcharts with rectangular nodes,
@@ -94,6 +100,7 @@ after quit to check that input dispatch stops.
 ```sh
 export BLOOD_NO_VERDICT_CACHE=1
 blood test -k graph_interaction
+blood test -k graph_history
 blood test -k graph_probe
 python3 tests/terminal_session.py -k graph
 python3 tests/graph_example.py .blood/graph

@@ -4,7 +4,9 @@ An experimental native Blood terminal component library. Render a headless
 status screen, replay timed input and render JSON dashboards without a
 terminal. Use an explicit full-screen session for interactive Linux applications.
 The [feasibility review](docs/feasibility.md) records what the examples
-demonstrate. See the [roadmap](plans/index.aps.md) for remaining gaps.
+demonstrate. Check the [target matrix and measurements](docs/qualification.md)
+and [Linux console observations](docs/console.md) before using an interactive
+session. See the [roadmap](plans/index.aps.md) for remaining gaps.
 
 ## Run the example
 
@@ -56,8 +58,10 @@ The label path uses synthetic terminal capabilities and never opens a
 terminal or enters raw mode.
 
 The library also uses `ui.tokens` without capabilities for text width.
-The library uses Mermaid for graph geometry. Tests alone use
-`.Fs` for fixtures and `.Process` to run the PTY observer.
+The library uses Mermaid for graph geometry. Tests use `.Fs` for
+fixtures and `.Process` to run Python observers. The optional Linux
+qualification example reads its own peak memory from `/proc/self/status`
+using `.Fs` and samples CPU time via a private clock binding.
 
 ## Build a screen
 
@@ -104,7 +108,8 @@ The library uses Mermaid for graph geometry. Tests alone use
   with a caller-owned stream. The caller supplies the clock and routes input.
 - [Replay five Mermaid graphs](docs/flow.md) and inspect how conversion to
   terminal cells affects labels and edges. [Navigate a graph](docs/graph.md)
-  by keyboard or pointer, pan and zoom.
+  by keyboard or pointer, pan and zoom. [Keep the current view](docs/history.md)
+  when following a dependency or refreshing the diagram.
 
 ## Compare frames
 
@@ -151,6 +156,8 @@ blood test -k editor_context
 blood test -k toast_stack
 blood test -k graph_interaction
 blood test -k image_transport
+blood test -k graph_history
+blood test -k qualification
 python3 tests/consumer.py
 ```
 

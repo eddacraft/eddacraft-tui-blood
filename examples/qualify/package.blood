@@ -1,0 +1,10 @@
+Package {
+    name: "qualify"
+    entry: "qualify.main"
+    caps: [.Env, .Stdio, .Fs]
+    ffi: .Some { value: Ffi { symbols: ["clock_gettime"] } }
+    deps: [
+        Dep { name: "eddatui", caps: [.Env], allow_ffi: true }
+        Dep { name: "terminal", source: .Blood, caps: [.Env], allow_ffi: true }
+    ]
+}

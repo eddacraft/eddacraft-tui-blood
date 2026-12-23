@@ -1,0 +1,128 @@
+namespace eddatui
+
+@derive(Copy, Eq)
+pub enum GraphChangeKind { Added, Changed, Removed }
+
+/// A node key, or an ordered pair of endpoint keys with a zero-based
+/// occurrence among parallel edges. Labels never participate in identity.
+@derive(Eq)
+pub struct GraphChange {
+    pub kind: GraphChangeKind,
+    pub from: str,
+    pub to: Option<str> = .None,
+    pub occurrence: u64 = 0,
+}
+
+priv struct GraphDiff {
+    items: Vec<GraphChange> = [],
+    nodes: Vec<Option<GraphChangeKind>> = [],
+    edges: Vec<Option<GraphChangeKind>> = [],
+}
+
+pub fn Graph.changes(graph: Graph) -> Vec<GraphChange> { graph.diff.items.clone() }
+pub fn Graph.clear_changes(mut graph: Graph) { graph.diff = GraphDiff {} }
+
+@derive(Eq, Hash)
+priv struct GraphLink {
+    from: str,
+    to: str,
+    occurrence: u64 = 0,
+}
+
+priv fn graph_endpoint(scene: mermaid.Scene, node: mermaid.NodeId, group: Option<mermaid.SubgraphId>) -> str {
+    if group is .Some(id) { return scene.subgraphs[id.index()].key.clone() }
+    scene.nodes[node.index()].key.clone()
+}
+
+priv fn graph_links(scene: mermaid.Scene) -> Vec<GraphLink> {
+    let seen = Map.new<GraphLink, u64>()
+    let links = Vec.new<GraphLink>()
+    for edge in scene.edges {
+        let link = GraphLink {
+            from: graph_endpoint(scene, edge.from, edge.from_subgraph),
+            to: graph_endpoint(scene, edge.to, edge.to_subgraph),
+        }
+        let count = seen.get(link) ?? 0
+        seen.insert(link.clone(), count + 1)
+        link.occurrence = count
+        links.push(move link)
+    }
+    links
+}
+
+priv fn graph_edge_change(link: GraphLink, kind: GraphChangeKind) -> GraphChange {
+    GraphChange { kind, from: link.from.clone(), to: .Some(link.to.clone()), occurrence: link.occurrence }
+}
+
+priv fn graph_diff(old: mermaid.Scene, next: mermaid.Scene) -> GraphDiff {
+    let diff = GraphDiff {}
+    for node in next.nodes {
+        let change: Option<GraphChangeKind> = .Some(.Added)
+        if graph_index(old, node.key) is .Some(i) {
+            let before = old.nodes[i]
+            let same = node.lines == before.lines && node.shape == before.shape && node.style == before.style
+            change = if same { .None } else { .Some(.Changed) }
+        }
+        diff.nodes.push(change)
+        if change is .Some(kind) { diff.items.push(GraphChange { kind, from: node.key.clone() }) }
+    }
+    for node in old.nodes {
+        if graph_index(next, node.key).is_none() {
+            diff.items.push(GraphChange { kind: .Removed, from: node.key.clone() })
+        }
+    }
+
+    let previous = graph_links(old)
+    let current = graph_links(next)
+    let by_link = Map.new<GraphLink, u64>()
+    let retained = Vec.filled(previous.len(), false)
+    for i: u64 in 0..previous.len() { by_link.insert(previous[i].clone(), i) }
+    for i: u64 in 0..current.len() {
+        let change: Option<GraphChangeKind> = .Some(.Added)
+        let j = by_link.get(current[i]) ?? previous.len()
+        if j < previous.len() {
+            retained[j] = true
+            let a = old.edges[j]
+            let b = next.edges[i]
+            let same = a.label_lines == b.label_lines && a.line == b.line &&
+                a.head_from == b.head_from && a.head_to == b.head_to
+            change = if same { .None } else { .Some(.Changed) }
+        }
+        diff.edges.push(change)
+        if change is .Some(kind) { diff.items.push(graph_edge_change(current[i], kind)) }
+    }
+    for i: u64 in 0..previous.len() {
+        if !retained[i] { diff.items.push(graph_edge_change(previous[i], .Removed)) }
+    }
+    diff
+}
+
+priv fn graph_colour(kind: GraphChangeKind, theme: Theme) -> terminal.Color {
+    match kind { .Added => theme.success, .Changed => theme.warning, .Removed => theme.error }
+}
+
+priv fn graph_highlight(changes: [Option<GraphChangeKind>], i: u64, theme: Theme, fallback: terminal.Style) -> terminal.Style {
+    if i < changes.len() && changes[i] is .Some(kind) {
+        return terminal.style_fg_bg(graph_colour(kind, theme), theme.bg)
+    }
+    fallback
+}
+
+/// A separate pane keeps removed IDs visible without making them clickable.
+pub fn Graph.draw_changes(graph: Graph, mut grid: terminal.Grid, area: ui.tokens.Area, theme: Theme) {
+    let visible = area.intersect(terminal.clip_rect(grid))
+    for y: u64 in visible.y.to_u64()..visible.bottom() {
+        if !nav_begin_row(mut grid, area, y) { continue }
+        let i = y - area.y.to_u64()
+        if i < graph.diff.items.len() {
+            let item = graph.diff.items[i]
+            let sign = match item.kind { .Added => "+", .Changed => "~", .Removed => "-" }
+            let text = "$sign ${item.from}"
+            if item.to is .Some(key) { text.push(" -> $key") }
+            if item.occurrence > 0 { text.push(" #${item.occurrence + 1}") }
+            let ink = terminal.style_fg_bg(graph_colour(item.kind, theme), theme.bg)
+            let _ = terminal.put_str_clipped(mut grid, area.x.to_u64(), y, area.w.to_u64(), terminal.sanitize(text), ink)
+        }
+        terminal.pop_clip(mut grid)
+    }
+}

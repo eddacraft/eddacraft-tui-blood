@@ -1,0 +1,72 @@
+namespace eddatui
+
+/// Limit the visible node count, including the expansion box. Zero is
+/// invalid. A positive budget persists across rebuilds and group toggles.
+pub fn Graph.elide(mut graph: Graph, limit: u64) -> bool {
+    if limit == 0 { return false }
+    graph.budget = .Some(limit)
+    graph_refresh_elision(mut graph)
+    !graph.elision.is_empty()
+}
+
+pub fn Graph.elided(graph: Graph) -> Vec<str> {
+    let keys = Vec.new<str>()
+    for i in graph.elision { keys.push(graph.scene.nodes[i].key.clone()) }
+    keys
+}
+
+/// Cancel the budget. Return true if this opened an expansion box.
+pub fn Graph.expand_elision(mut graph: Graph) -> bool {
+    graph.budget = .None
+    if graph.elision.is_empty() { return false }
+    graph.elision.clear()
+    graph_invalidate(mut graph)
+    true
+}
+
+priv fn graph_refresh_elision(mut graph: Graph) {
+    graph_invalidate(mut graph)
+    graph.elision.clear()
+    let limit = graph.budget ?? return
+    let ranked = Vec.new<u64>()
+    for i: u64 in 0..graph.scene.nodes.len() {
+        if !graph_hidden(graph, i) { ranked.push(i) }
+    }
+    if ranked.len() <= limit { return }
+
+    let degree = Vec.filled(graph.scene.nodes.len(), 0u64)
+    for edge in graph.scene.edges {
+        if edge.line is .Invisible || graph_edge_hidden(graph, edge) { continue }
+        if edge.from_subgraph.is_none() { degree[edge.from.index()] += 1 }
+        if edge.to_subgraph.is_none() { degree[edge.to.index()] += 1 }
+    }
+    // Keep the selected node first, then highest degree, then lexical key.
+    ranked.sort_by { a, b =>
+        if graph.selected_node == .Some(a) && a != b { .Less }
+        else if graph.selected_node == .Some(b) && a != b { .Greater }
+        else if degree[a] != degree[b] { degree[b].cmp(degree[a]) }
+        else { std.text.cmp(graph.scene.nodes[a].key, graph.scene.nodes[b].key) }
+    }
+    for i: u64 in (limit - 1)..ranked.len() { graph.elision.push(ranked[i]) }
+}
+
+// Preserve every other node's position. A distinct expansion target at the
+// first hidden box needs no synthetic key and cannot shadow a caller ID.
+priv fn graph_draw_elision(graph: Graph, mut grid: terminal.Grid, view: GraphView, theme: Theme) {
+    if graph.elision.is_empty() { return }
+    let box = view.boxes[graph.elision[0]]
+    let style = terminal.style_full(theme.accent, theme.bg, terminal.ATTR_BOLD)
+    graph_box(mut grid, view, box, style, false)
+    let a = project_graph(view, box.x, box.y)
+    let b = project_graph(view, box.right(), box.bottom())
+    let count = "+${graph.elision.len()}"
+    if b.x - a.x <= count.len.to_i64() || b.y - a.y < 2 { return }
+    for i: u64 in 0..count.len {
+        graph_put(mut grid, view, a.x + 1 + i.to_i64(), a.y + 1, count[i..(i + 1)], style)
+    }
+}
+
+pub fn Graph.elision_at(graph: Graph, col: u32, row: u32) -> bool {
+    if graph.elision.is_empty() || !graph_visible(graph.view, col.to_i64(), row.to_i64(), 1) { return false }
+    graph_box_contains(graph.view, graph.elision[0], col.to_i64(), row.to_i64())
+}

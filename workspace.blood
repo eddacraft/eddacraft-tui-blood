@@ -13,6 +13,7 @@ Workspace {
         "examples/windows_probe",
         "examples/widgets",
         "examples/graph",
-        "examples/image_probe"
+        "examples/image_probe",
+        "examples/qualify"
     ]
 }

@@ -1,0 +1,239 @@
+namespace graph
+
+// Exercise the public API from a separate consumer package.
+priv fn page(mut diagram: eddatui.Graph) -> eddatui.Frame {
+    let grid = terminal.new_grid(96, 48)
+    diagram.draw(mut grid, terminal.rect(0, 0, 96, 48), eddatui.Theme {})
+    eddatui.capture(grid, "")
+}
+
+priv fn visible(frame: eddatui.Frame, text: str) -> bool {
+    for i: u64 in 0..frame.rows { if frame.row(i).contains(text) { return true } }
+    false
+}
+
+test "graph_history HIST-RETURN@1 back restores both exact non-fit views and stops at root" {
+    let history = eddatui.GraphHistory.new(eddatui.Graph.new("flowchart TD\ncli --> lib\nsubgraph Extras\naddon\nend")?)
+    history.current.key(.Next)
+    history.current.key(.Next)
+    assert history.current.collapse("Extras")
+    history.current.pan(5, 2)
+    history.current.zoom(true)
+    let root = page(mut history.current)
+    let camera = eddatui.GraphCamera { x: 5, y: 2, scale: 2.0 }
+    assert history.current.camera() == camera
+    assert history.current.selected() == .Some("lib")
+    assert visible(root, "cli") && visible(root, "lib")
+    assert !visible(root, "addon")
+
+    history.drill(eddatui.Graph.new("flowchart LR\nsubgraph Extras\napi --> core\nend")?)
+    history.current.key(.Next)
+    history.current.zoom(true)
+    assert history.current.collapse("Extras") && history.current.expand("Extras")
+    history.current.pan(2, 3)
+    let child = page(mut history.current)
+    let nested = eddatui.GraphCamera { x: 2, y: 3, scale: 2.0 }
+    assert history.current.camera() == nested
+    assert history.current.selected() == .Some("api")
+    assert visible(child, "api") && visible(child, "core")
+
+    history.drill(eddatui.Graph.new("flowchart TD\nparse --> check")?)
+    let leaf = page(mut history.current)
+    assert visible(leaf, "parse")
+    assert history.back()
+    assert history.current.selected() == .Some("api")
+    assert !history.current.collapsed("Extras")
+    assert page(mut history.current) == child && history.current.camera() == nested
+    assert history.back()
+    assert history.current.selected() == .Some("lib")
+    assert history.current.collapsed("Extras")
+    assert page(mut history.current) == root && history.current.camera() == camera
+    assert !history.back()
+    assert history.current.collapsed("Extras")
+    assert page(mut history.current) == root && history.current.camera() == camera
+    assert history.current.selected() == .Some("lib")
+}
+
+test "graph_history HIST-REBUILD@1 preserve the key across duplicate labels, fall back to first, then none" {
+    let diagram = eddatui.Graph.new("flowchart TD\na[dup] --> b[dup]")?
+    diagram.key(.Next)
+    diagram.key(.Next)
+    diagram.pan(3, 2)
+    diagram.zoom(true)
+    let _ = page(mut diagram)
+    let saved = diagram.camera()
+    assert diagram.selected() == .Some("b")
+    diagram.rebuild("flowchart TD\nb[dup] --> c[new]\na[dup] --> b")?
+    assert visible(page(mut diagram), "new")
+    assert diagram.selected() == .Some("b") && diagram.camera() == saved
+    diagram.rebuild("flowchart TD\nz --> a[dup]")?
+    assert visible(page(mut diagram), "dup")
+    assert diagram.selected() == .Some("z") && diagram.camera() == saved
+    diagram.rebuild("")?
+    assert diagram.selected().is_none() && diagram.camera() == saved
+    let empty = page(mut diagram)
+    for i: u64 in 0..empty.rows { assert empty.row(i) == "" }
+    assert diagram.camera() == saved
+}
+
+priv fn marked(frame: eddatui.Frame, text: str, ink: terminal.Color) -> bool {
+    for y: u64 in 0..frame.rows {
+        let line = frame.row(y)
+        let x = line.find(text) catch { NotFound => continue }
+        if frame.cells[y * frame.cols + x].style.fg == ink { return true }
+    }
+    false
+}
+
+test "graph_history HIST-REBUILD@1 keyed node and edge highlights, removals and clearing" {
+    let diagram = eddatui.Graph.new("flowchart TD\na[old] -->|read| b[stable]\nb --> c[gone]\nx --> y")?
+    let latest = "flowchart TD\nx --> y\na[edit] -->|write| b[stable]\nb --> d[fresh]"
+    diagram.rebuild(latest)?
+    let expected: Vec<eddatui.GraphChange> = [
+        eddatui.GraphChange { kind: .Changed, from: "a" },
+        eddatui.GraphChange { kind: .Added, from: "d" },
+        eddatui.GraphChange { kind: .Removed, from: "c" },
+        eddatui.GraphChange { kind: .Changed, from: "a", to: .Some("b") },
+        eddatui.GraphChange { kind: .Added, from: "b", to: .Some("d") },
+        eddatui.GraphChange { kind: .Removed, from: "b", to: .Some("c") },
+    ]
+    assert diagram.changes() == expected
+    let frame = page(mut diagram)
+    let theme = eddatui.Theme {}
+    assert marked(frame, "edit", theme.warning) && marked(frame, "fresh", theme.success)
+    assert marked(frame, "write", theme.warning) && marked(frame, "stable", theme.fg)
+    assert marked(frame, "v", theme.info)
+    let list = terminal.new_grid(20, 6)
+    diagram.draw_changes(mut list, terminal.rect(0, 0, 20, 6), theme)
+    let review = eddatui.capture(list, "")
+    assert marked(review, "- c", theme.error) && marked(review, "- b -> c", theme.error)
+    assert marked(review, "+ b -> d", theme.success) && marked(review, "~ a -> b", theme.warning)
+    diagram.clear_changes()
+    assert diagram.changes().is_empty()
+    let clean = eddatui.Graph.new(latest)?
+    assert page(mut diagram) == page(mut clean)
+}
+
+test "graph_history HIST-REBUILD@1 parallel edges retain ordinals and parser failure preserves the page" {
+    let diagram = eddatui.Graph.new("flowchart TD\na -->|one| b\na -->|two| b")?
+    diagram.key(.Next)
+    diagram.pan(1, 2)
+    diagram.rebuild("flowchart TD\na -->|one| b\na -->|next| b")?
+    let expected: Vec<eddatui.GraphChange> = [
+        eddatui.GraphChange { kind: .Changed, from: "a", to: .Some("b"), occurrence: 1 },
+    ]
+    assert diagram.changes() == expected
+    let saved = page(mut diagram)
+    let camera = diagram.camera()
+    let failed = try { diagram.rebuild("not-a-diagram")?; false } catch {
+        mermaid.Error.UnsupportedDiagram { .. } => true,
+        _ => false,
+    }
+    assert failed && diagram.selected() == .Some("a")
+    assert diagram.changes() == expected && page(mut diagram) == saved
+    assert diagram.camera() == camera
+}
+
+test "graph_history HIST-DETAIL@1 spotlight follows the selected cone and restores styles" {
+    let diagram = eddatui.Graph.new("flowchart TD\ncli --> lib --> core\nother --> leaf")?
+    diagram.key(.Next)
+    diagram.key(.Next)
+    let ordinary = page(mut diagram)
+    let theme = eddatui.Theme {}
+    diagram.spotlight(.Both)
+    let cone = page(mut diagram)
+    assert marked(cone, "cli", theme.accent) && marked(cone, "lib", theme.accent)
+    assert marked(cone, "core", theme.accent) && marked(cone, "other", theme.muted)
+    assert marked(cone, "leaf", theme.muted)
+    diagram.spotlight(.Upstream)
+    let up = page(mut diagram)
+    assert marked(up, "cli", theme.accent) && marked(up, "core", theme.muted)
+    diagram.spotlight(.Downstream)
+    let down = page(mut diagram)
+    assert marked(down, "cli", theme.muted) && marked(down, "core", theme.accent)
+    diagram.spotlight(.Off)
+    assert page(mut diagram) == ordinary && diagram.selected() == .Some("lib")
+}
+
+test "graph_history HIST-DETAIL@1 collapsed parents hide descendants, routes and old hit targets" {
+    let source = "flowchart TD\nsubgraph Outer\nsubgraph Inner\nA --> B\nend\nB --> C\nend"
+    let diagram = eddatui.Graph.new(source)?
+    diagram.key(.Previous)
+    let original = page(mut diagram)
+    assert diagram.hit(10, 6) == .Some("A") && diagram.selected() == .Some("C")
+    assert !diagram.collapse("missing")
+    assert diagram.collapse("Inner")
+    assert diagram.hit(10, 6).is_none()
+    let folded = page(mut diagram)
+    assert visible(folded, "Inner") && visible(folded, "C")
+    assert !visible(folded, "A") && !visible(folded, "B") && !visible(folded, "v")
+    assert diagram.hit(10, 6).is_none()
+    diagram.pointer(.Mouse { kind: terminal.MOUSE_PRESS, button: 0, col: 10, row: 6, mods: 0 })
+    assert diagram.selected() == .Some("C")
+    diagram.key(.Next)
+    assert diagram.selected() == .Some("C")
+    assert !diagram.zoom_to_read("A", terminal.rect(0, 0, 96, 48))
+    assert diagram.collapse("Outer")
+    let all = page(mut diagram)
+    assert !visible(all, "Inner") && !visible(all, "C") && visible(all, "Outer")
+    assert diagram.expand("Outer") && page(mut diagram) == folded
+    assert diagram.expand("Inner") && page(mut diagram) == original
+    assert diagram.hit(10, 6) == .Some("A")
+}
+
+test "graph_history HIST-DETAIL@1 whole graph at limit, one beyond gives a clickable expansion and exact return" {
+    let diagram = eddatui.Graph.new("flowchart TD\nA --> B\nA --> C\nB --> D\nC --> D")?
+    diagram.key(.Next)
+    diagram.pan(2, 1)
+    let before = page(mut diagram)
+    let camera = diagram.camera()
+    assert !diagram.elide(4)
+    assert diagram.elided().is_empty() && page(mut diagram) == before
+    assert diagram.elide(3)
+    let expected: Vec<str> = ["C", "D"]
+    assert diagram.elided() == expected
+    let collapsed = page(mut diagram)
+    assert !visible(collapsed, "C") && !visible(collapsed, "D") && visible(collapsed, "+2")
+    assert diagram.hit(18, 9).is_none() && diagram.elision_at(18, 9)
+    assert diagram.selected() == .Some("A") && diagram.camera() == camera
+    diagram.pointer(.Mouse { kind: terminal.MOUSE_PRESS, button: 0, col: 18, row: 9, mods: 0 })
+    assert diagram.elided().is_empty()
+    assert page(mut diagram) == before
+    assert diagram.selected() == .Some("A") && diagram.camera() == camera
+    assert diagram.hit(18, 9) == .Some("C") && !diagram.elision_at(18, 9)
+    assert diagram.elide(1)
+    assert diagram.elided().len() == 4
+    assert diagram.expand_elision() && !diagram.expand_elision()
+    assert diagram.selected() == .Some("A") && page(mut diagram) == before
+}
+
+test "graph_history HIST-RETURN@1 returning from a smaller pane keeps the last fitted camera" {
+    let history = eddatui.GraphHistory.new(eddatui.Graph.new("flowchart TD\nA --> B --> C")?)
+    let grid = terminal.new_grid(12, 8)
+    history.current.draw(mut grid, terminal.rect(0, 0, 12, 8), eddatui.Theme {})
+    let saved = history.current.camera()
+    assert saved.scale < 1.0
+    history.drill(eddatui.Graph.new("flowchart LR\npart --> other")?)
+    assert history.back()
+    let _ = page(mut history.current)
+    assert history.current.camera() == saved
+    history.current.fit()
+    let _ = page(mut history.current)
+    assert history.current.camera() == eddatui.GraphCamera {}
+}
+
+test "graph_history HIST-REBUILD@1 folded groups and node budgets survive reorder and removal skips hidden targets" {
+    let diagram = eddatui.Graph.new("flowchart TD\nkeep --> old\nsubgraph Secret\nhidden\nend")?
+    diagram.key(.Next)
+    diagram.key(.Next)
+    diagram.pan(0, 2)
+    let camera = diagram.camera()
+    assert diagram.collapse("Secret") && !diagram.elide(2)
+    diagram.rebuild("flowchart TD\nsubgraph Secret\nhidden\nend\nfirst --> next --> third")?
+    assert diagram.collapsed("Secret") && !visible(page(mut diagram), "hidden")
+    assert diagram.selected() == .Some("first")
+    let expected: Vec<str> = ["next", "third"]
+    assert diagram.elided() == expected && diagram.camera() == camera
+    assert diagram.expand_elision() && diagram.expand("Secret")
+    assert visible(page(mut diagram), "hidden") && diagram.camera() == camera
+}

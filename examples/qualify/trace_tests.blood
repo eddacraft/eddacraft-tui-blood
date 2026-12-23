@@ -1,0 +1,38 @@
+namespace qualify
+
+test "qualification QUAL-TRACE@1 streaming grows styled text on every tick" {
+    let screen = eddatui.Screen.new(scene(.Streaming), editing, update)
+    let grid = terminal.new_grid(COLS, ROWS)
+    for i: u64 in 0..FRAMES {
+        let focus = render(mut screen, mut grid, i)
+        let frame = eddatui.capture(grid, focus)
+        assert frame.focus == "streaming"
+        assert frame.row(i / 5).ends_with("sample ${i}")
+        assert frame.cells[(i / 5) * COLS].style.fg == eddatui.Theme {}.info
+    }
+}
+
+test "qualification QUAL-TRACE@1 each down key shifts the log viewport one row" {
+    let screen = eddatui.Screen.new(scene(.Scrolling), editing, update)
+    let grid = terminal.new_grid(COLS, ROWS)
+    for i: u64 in 0..FRAMES {
+        let focus = render(mut screen, mut grid, i)
+        let frame = eddatui.capture(grid, focus)
+        assert frame.row(0) == "[ i ]    record ${i + 1}"
+        assert frame.row(ROWS - 1) == "[ i ]    record ${i + ROWS}"
+        assert frame.cells[(ROWS - 1) * COLS].style.bg == eddatui.Theme {}.accent
+    }
+}
+
+test "qualification QUAL-TRACE@1 modal alternates with the restored input and cursor" {
+    let screen = eddatui.Screen.new(scene(.Overlay), editing, update)
+    let grid = terminal.new_grid(COLS, ROWS)
+    for i: u64 in 0..FRAMES {
+        let focus = render(mut screen, mut grid, i)
+        let frame = eddatui.capture(grid, focus)
+        let open = i % 2 == 0
+        assert frame.row(2).contains("┌Review") == open
+        assert frame.cursor_visible != open
+        assert frame.focus == if open { "accept" } else { "name" }
+    }
+}

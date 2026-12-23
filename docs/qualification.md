@@ -1,0 +1,111 @@
+# Native qualification and runtime measurements
+
+Linux x86-64 is the only target exercised here. Read the
+[Linux console observation](console.md) for the emulator version, ordered
+events, time limits and final terminal state. A build or a private
+pseudo-terminal (PTY) alone cannot establish interactive support.
+
+## Native target matrix
+
+These build, headless and benchmark observations are from 2026-12-23 at
+`9f60a8d7` with the QUAL-002 and FLOW-003 changes. Headless counts are the full
+`blood test` run, including private PTY and pipe tests. Untested means
+there was no native run and no pass or skip count.
+
+| OS | CPU | Compiler | Terminal | Build | Headless | Live console | Recovery |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Ubuntu 25.10, Linux 6.17.0-41-generic | x86-64 | Blood 0.0.19, Clang 20.1.8 | WezTerm on Xvfb | Passed | 223 passed, 0 skipped, 0 refused | [Key, quiet wake and resize passed](console.md) | [Normal exit and SIGINT passed](console.md), private PTY passed |
+| Linux | arm64 | Untested | Untested | Untested | Untested | Untested | Untested |
+| macOS | x86-64 | Untested | Untested | Untested | Untested | Untested | Untested |
+| macOS | arm64 | Untested | Untested | Untested | Untested | Untested | Untested |
+| Windows | x86-64 | Untested | Untested | Untested | Untested | Untested | Untested |
+| Windows | arm64 | Untested | Untested | Untested | Untested | Untested | Untested |
+
+The Linux [session observer](../tests/terminal_session.py) passed all 13
+cases. It compared termios and file status flags before and after each case
+and checked exact output, including cursor and mode restoration. SIGINT
+ended by signal 2 and a deliberate trap exited 101. Both restored the PTY.
+The suspend case restored it before stopping and re-entered on resume.
+Device loss and SIGKILL remain untested.
+
+The [Windows probe](windows.md) passed six cases on Linux. Both simulated
+Windows CPUs reported `unavailable`. The pinned wake path is unsupported
+on Windows and the library selects plain output. The Linux controls checked
+a key, a worker wake during quiet input, resize, wrong input and interruption.
+On macOS the session guard permits entry, but native behaviour remains
+untested.
+
+## Repeat the Linux run
+
+Use the [checkout setup](../README.md#run-the-example) and run from the
+workspace root. The observed tools were Blood 0.0.19 (`5e13f0cd`), Clang
+20.1.8, APS 0.9.0 and Python 3.13.7. The benchmark uses Blood's default
+frozen build profile, with no optimisation overrides.
+
+```sh
+export BLOOD_NO_VERDICT_CACHE=1
+blood pkg fetch
+aps lint --strict
+blood check
+blood --frozen check
+blood test
+blood test -k event_trace
+blood test -k qualification
+python3 tests/consumer.py
+python3 tests/terminal_session.py
+python3 tests/windows_probe.py
+git diff --exit-code -- package.lock
+blood --frozen build qualify.main -o .blood/qualify
+python3 tests/qualify.py
+```
+
+## Three matched traces
+
+Each [workload](../examples/qualify/main.blood) starts with an 80 × 12
+grid and a fresh encoder. Forty ticks advance virtual time from zero
+in 16 ms steps without real-time pacing. Keys arrive before the tick.
+The [frame tests](../examples/qualify/trace_tests.blood) check the visible
+content, selection or focus on every draw.
+
+- **Streaming** appends a styled `sample N` on each tick and prepares and
+  paints the growing text with `Pretext`. A new row starts every five samples.
+- **Scrolling** starts with 52 records and record 11 selected, counting
+  from zero. Each Down key advances `LogPanel` by one row.
+- **Overlay** alternates Enter and Escape. An `OverlayStack` opens a
+  40 × 8 confirmation form and restores the underlying input and cursor
+  on dismissal.
+
+The [observer](../tests/qualify.py) runs each trace twice in separate
+processes. It reports the first run and requires the second to match every
+frame length and the entire stdout byte stream. Missing samples, invalid
+measurements, a failed child or a ten-second process timeout fail the run.
+
+## One Linux observation
+
+AMD Ryzen 7 5800X, shared host, stdout pipe. Times and memory vary with
+load. These observations set no performance threshold.
+
+| Trace | Frames | Median µs | p95 µs | ANSI bytes | Idle ms | Idle CPU ms | Peak KiB | Process ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Streaming | 40 | 7.035 | 14.720 | 425 | 1000.669 | 0.017 | 2388 | 1002.951 |
+| Scrolling | 40 | 5.210 | 7.270 | 3964 | 1000.537 | 0.018 | 2356 | 1001.903 |
+| Overlay | 40 | 9.400 | 11.850 | 13480 | 1000.302 | 0.013 | 2352 | 1002.029 |
+
+- **Frame time** uses monotonic `std.perf.now_ns()` around buffer reset,
+  input, tick, draw, `terminal.diff` and the stdout write. It includes the
+  first paint and excludes startup, setup and reporting. The median averages
+  ranks 20 and 21. Nearest-rank p95 is rank 38.
+- **Bytes** count actual ANSI output captured on stdout across all 40 frames.
+  Timing data travels on stderr. No emulator or screen refresh was measured.
+- **Idle time** covers a separate one-second `EventPump.wait` on an empty
+  queue after the frames. The [idle probe](../examples/qualify/idle.blood)
+  reads Linux's process CPU clock around the monotonic wait measurement.
+  CPU includes all threads and the cost of the clock reads.
+- **Peak RSS** is the executable's Linux `VmHWM` from `/proc/self/status`
+  after the wait and pump cleanup, before final reporting. The example
+  uses `.Fs` for this read and a private `clock_gettime` binding for CPU.
+  This avoids including the Python launcher's pre-exec memory peak.
+  RSS cannot establish allocation counts.
+- **Process time** runs from immediately before launch through exit and
+  pipe collection. It includes startup, setup, frames, instrumentation,
+  idle wait and teardown. The separate replay is excluded.

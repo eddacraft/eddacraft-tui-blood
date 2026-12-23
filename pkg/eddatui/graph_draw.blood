@@ -97,19 +97,33 @@ pub fn Graph.draw(mut graph: Graph, mut grid: terminal.Grid, area: ui.tokens.Are
     if !visible.is_empty() {
         for node in graph.scene.nodes { view.boxes.push(graph_rect(graph, node)) }
         graph_paint(graph, mut grid, view, theme, style)
+        graph_draw_elision(graph, mut grid, view, theme)
     }
     graph.view = move view
 }
 
 priv fn graph_paint(graph: Graph, mut grid: terminal.Grid, view: GraphView, theme: Theme, style: terminal.Style) {
     let muted = terminal.style_fg_bg(theme.muted, theme.bg)
-    for group in graph.scene.subgraphs { graph_box(mut grid, view, group.rect, muted, true) }
-    let selected = terminal.style_full(theme.accent, theme.bg, terminal.ATTR_BOLD)
-    for node in graph.scene.nodes {
-        let ink = if graph.selected_node == .Some(node.id.index()) { selected } else { style }
-        graph_box(mut grid, view, view.boxes[node.id.index()], ink, false)
+    for group in graph.scene.subgraphs {
+        if graph_inside_fold(graph, group.parent) { continue }
+        graph_box(mut grid, view, group.rect, muted, true)
+        if graph.collapsed(group.key) {
+            let p = project_graph(view, group.rect.x, group.rect.y)
+            graph_put(mut grid, view, p.x, p.y, "+", terminal.style_fg_bg(theme.accent, theme.bg))
+        }
     }
-    for edge in graph.scene.edges { graph_route(graph, mut grid, view, edge, terminal.style_fg_bg(theme.info, theme.bg)) }
+    let cone = graph_cone(graph)
+    for node in graph.scene.nodes {
+        let i = node.id.index()
+        if graph_hidden(graph, i) { continue }
+        let ink = graph_node_style(graph, i, cone, theme)
+        graph_box(mut grid, view, view.boxes[i], ink, false)
+    }
+    for i: u64 in 0..graph.scene.edges.len() {
+        if graph_edge_hidden(graph, graph.scene.edges[i]) { continue }
+        let ink = graph_edge_style(graph, i, cone, theme)
+        graph_route(graph, mut grid, view, graph.scene.edges[i], ink)
+    }
     if view.camera.scale < 1.0 { return }
     for label in graph.scene.labels {
         let width = label.text.str_width().to_f32() * 8.0 / view.camera.scale
@@ -119,10 +133,18 @@ priv fn graph_paint(graph: Graph, mut grid: terminal.Grid, view: GraphView, them
         let group = label.group.to_u64()
         let base = graph.scene.subgraphs.len()
         let offset = mermaid.Pt {}
-        if !label.is_edge_label && group >= base && group < base + graph.offsets.len() {
+        let edge_base = base + graph.offsets.len()
+        if label.is_edge_label && group >= edge_base {
+            let i = group - edge_base
+            if i >= graph.scene.edges.len() || graph_edge_hidden(graph, graph.scene.edges[i]) { continue }
+            ink = graph_edge_style(graph, i, cone, theme)
+        } else if group >= base && group < edge_base {
             let i = group - base
-            if graph.selected_node == .Some(i) { ink = selected }
+            if graph_hidden(graph, i) { continue }
+            ink = graph_node_style(graph, i, cone, theme)
             offset = graph.offsets[i]
+        } else if group < base && graph_inside_fold(graph, graph.scene.subgraphs[group].parent) {
+            continue
         }
         let p = project_graph(view, label.x + padding + offset.x, label.y + offset.y)
         let x = p.x

@@ -1,0 +1,101 @@
+namespace eddatui
+
+@derive(Copy, Eq)
+pub enum GraphSpotlight { Off, Upstream, Downstream, Both }
+
+pub fn Graph.spotlight(mut graph: Graph, direction: GraphSpotlight) {
+    graph.direction = direction
+}
+
+// The canvas is limited to 12 nodes. Mark before enqueue to handle cycles.
+priv fn graph_cone(graph: Graph) -> Vec<bool> {
+    if graph.direction == .Off { return [] }
+    let selected = graph.selected_node ?? return []
+    if graph_hidden(graph, selected) { return [] }
+    let seen = Vec.filled(graph.scene.nodes.len(), false)
+    let pending = Vec.new<u64>()
+    seen[selected] = true
+    pending.push(selected)
+    loop {
+        let node = pending.pop() ?? break
+        for edge in graph.scene.edges {
+            if edge.from_subgraph.is_some() || edge.to_subgraph.is_some() || edge.line is .Invisible { continue }
+            if graph_edge_hidden(graph, edge) { continue }
+            let a = edge.from.index()
+            let b = edge.to.index()
+            if node == a && graph.direction != .Upstream && !seen[b] {
+                seen[b] = true
+                pending.push(b)
+            }
+            if node == b && graph.direction != .Downstream && !seen[a] {
+                seen[a] = true
+                pending.push(a)
+            }
+        }
+    }
+    seen
+}
+
+priv fn graph_node_style(graph: Graph, i: u64, cone: [bool], theme: Theme) -> terminal.Style {
+    if graph.selected_node == .Some(i) { return terminal.style_full(theme.accent, theme.bg, terminal.ATTR_BOLD) }
+    if !cone.is_empty() { return terminal.style_fg_bg(if cone[i] { theme.accent } else { theme.muted }, theme.bg) }
+    graph_highlight(graph.diff.nodes, i, theme, terminal.style_fg_bg(theme.fg, theme.bg))
+}
+
+priv fn graph_edge_style(graph: Graph, i: u64, cone: [bool], theme: Theme) -> terminal.Style {
+    if !cone.is_empty() {
+        let edge = graph.scene.edges[i]
+        let lit = edge.from_subgraph.is_none() && edge.to_subgraph.is_none() &&
+            cone[edge.from.index()] && cone[edge.to.index()]
+        return terminal.style_fg_bg(if lit { theme.accent } else { theme.muted }, theme.bg)
+    }
+    graph_highlight(graph.diff.edges, i, theme, terminal.style_fg_bg(theme.info, theme.bg))
+}
+
+priv fn graph_invalidate(mut graph: Graph) {
+    graph.view = GraphView {}
+    graph.drag = .None
+}
+
+pub fn Graph.collapsed(graph: Graph, key: str) -> bool { graph.folded.contains(key) }
+
+pub fn Graph.collapse(mut graph: Graph, key: str) -> bool {
+    for group in graph.scene.subgraphs {
+        if group.key == key && graph.folded.insert(key.clone()) {
+            graph_refresh_elision(mut graph)
+            return true
+        }
+    }
+    false
+}
+
+pub fn Graph.expand(mut graph: Graph, key: str) -> bool {
+    if !graph.folded.remove(key) { return false }
+    graph_refresh_elision(mut graph)
+    true
+}
+
+priv fn graph_inside_fold(graph: Graph, parent: Option<mermaid.SubgraphId>) -> bool {
+    let group = parent
+    loop {
+        let id = group ?? return false
+        let item = graph.scene.subgraphs[id.index()]
+        if graph.collapsed(item.key) { return true }
+        group = item.parent
+    }
+}
+
+priv fn graph_hidden(graph: Graph, index: u64) -> bool {
+    for i in graph.elision { if index == i { return true } }
+    graph_inside_fold(graph, graph.parents[index])
+}
+
+priv fn graph_edge_hidden(graph: Graph, edge: mermaid.LayoutEdge) -> bool {
+    if edge.from_subgraph is .Some(id) {
+        if graph_inside_fold(graph, graph.scene.subgraphs[id.index()].parent) { return true }
+    } else if graph_hidden(graph, edge.from.index()) { return true }
+    if edge.to_subgraph is .Some(id) {
+        return graph_inside_fold(graph, graph.scene.subgraphs[id.index()].parent)
+    }
+    graph_hidden(graph, edge.to.index())
+}

@@ -1,0 +1,113 @@
+namespace qualify
+
+priv const FRAMES: u64 = 40
+priv const STEP_NS: u64 = 16_000_000
+priv const COLS: u64 = 80
+priv const ROWS: u64 = 12
+
+@derive(Copy, Eq)
+priv enum Trace { Streaming, Scrolling, Overlay }
+
+priv struct Scene {
+    trace: Trace,
+    logs: eddatui.LogPanel,
+    stack: eddatui.OverlayStack,
+    feed: eddatui.Pretext,
+}
+
+priv fn scene(trace: Trace) -> Scene {
+    let logs = eddatui.log_panel()
+    if trace == .Scrolling {
+        for i: u64 in 0..(ROWS + FRAMES) {
+            let ok = logs.append(eddatui.LogEntry { id: "${i}", level: .Info, message: "record ${i}" })
+            assert ok
+        }
+        logs.select(ROWS - 1)
+    }
+    let form = eddatui.Form.new("Profile")
+    form.input("name", "Name", "Kim")
+    let stack = eddatui.OverlayStack.new(move form)
+    Scene { trace, logs, stack, feed: eddatui.Pretext.new(eddatui.PreparedText.new("")) }
+}
+
+priv fn editing(scene: Scene) -> bool {
+    scene.trace == .Overlay && scene.stack.editing()
+}
+
+priv fn update(mut scene: Scene, move event: eddatui.ScreenEvent) {
+    if scene.trace == .Scrolling {
+        if event is .Key { action } {
+            if action == .Down { scene.logs.scroll_down() }
+        }
+        return
+    }
+    if scene.trace == .Overlay {
+        if event is .Key { action } {
+            if action == .Select {
+                let modal = eddatui.Form.new("Review")
+                modal.confirm("accept", "Save profile?")
+                scene.stack.modal(move modal, 40, 8)
+            } else {
+                let _ = scene.stack.handle(.Key { action }, terminal.rect(0, 0, COLS, ROWS))
+            }
+        }
+        return
+    }
+    if event is .Tick { now_ns } {
+        let i = now_ns / STEP_NS
+        let separator = if i == 0 { "" } else if i % 5 == 0 { "\n" } else { " " }
+        let ink = terminal.style_fg(eddatui.Theme {}.info)
+        scene.feed.append("${separator}sample ${i}", ink)
+        let overflow = scene.feed.prepare(terminal.rect(0, 0, COLS, ROWS), [], .Unicode)
+        assert overflow is .None
+    }
+}
+
+priv fn paint(scene: Scene, mut grid: terminal.Grid, _now_ns: u64) -> str {
+    let area = terminal.rect(0, 0, COLS, ROWS)
+    if scene.trace == .Scrolling {
+        let _ = scene.logs.draw(mut grid, area, eddatui.Theme {}, .TrueColor)
+        return "scrolling"
+    }
+    if scene.trace == .Overlay { return scene.stack.draw(mut grid, area) }
+    let painted = scene.feed.paint(mut grid, area)
+    assert painted
+    "streaming"
+}
+
+priv fn render(mut screen: eddatui.Screen<Scene>, mut grid: terminal.Grid, i: u64) -> str {
+    if screen.state.trace == .Scrolling {
+        screen.input(.Key { code: terminal.KEY_DOWN, kind: terminal.KEY_PRESS, mods: 0 }, b"")
+    }
+    if screen.state.trace == .Overlay {
+        let code = if i % 2 == 0 { terminal.KEY_ENTER } else { terminal.KEY_ESCAPE }
+        screen.input(.Key { code, kind: terminal.KEY_PRESS, mods: 0 }, b"")
+    }
+    screen.tick(i * STEP_NS)
+    screen.draw(mut grid, paint)
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+    if !(std.os.target() is .Linux) { return }
+    let name = std.sys.Env.var("EDDATUI_QUALIFY") ?? ""
+    let trace = match name {
+        "streaming" => Trace.Streaming,
+        "scrolling" => Trace.Scrolling,
+        "overlay" => Trace.Overlay,
+        _ => return,
+    }
+    let screen = eddatui.Screen.new(scene(trace), editing, update)
+    let grid = terminal.new_grid(COLS, ROWS)
+    let encoder = terminal.new_encoder(false)
+    let out = std.bytes.Bytes.new()
+    for i: u64 in 0..FRAMES {
+        let start = std.perf.now_ns()
+        out.clear()
+        let _ = render(mut screen, mut grid, i)
+        let size = terminal.diff(mut grid, mut encoder, mut out)
+        std.sys.Stdio.write_out(out.view_of())?
+        let ns = std.perf.now_ns() - start
+        std.sys.Stdio.eprintln("${name} ${i} ${ns} ${size}")
+    }
+    provide { ProcessClock, terminal.TermWakeCtlSys, std.os.Libc } { idle(mut screen)? }
+}

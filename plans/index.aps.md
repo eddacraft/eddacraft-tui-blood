@@ -14,7 +14,7 @@ text, resizing or terminal recovery. We will use these checks to judge the port.
 - [x] A separate Blood application renders the example through the public API.
 - [x] Replaying the same input and clock trace yields the same styled cells and focus.
 - [x] Streaming text, a data-bound dashboard and a graph probe have reproducible results.
-- [ ] Every claimed interactive platform has native input and teardown evidence.
+- [x] Every claimed interactive platform has native input and teardown evidence.
 - [ ] A clean installation reproduces the documented examples and limitations.
 
 ## Modules
@@ -51,16 +51,16 @@ the underlying toolkit already provides a primitive.
 | Capability | APS items | Current parity |
 | --- | --- | --- |
 | Styled snapshots and headless tests | BASE-002 | [Partial](../docs/frames.md). Owned cells, focus, cursor and timed events. Two Rust crops checked, full-screen parity unverified. |
-| Theme overrides, colour depth, shell and status badges | BASE-004 | [Partial](../pkg/eddatui/shell_tests.blood). Two themes and four colour depths. The example covers three status badges. |
+| Theme overrides, colour depth, shell and status badges | BASE-004 | [Partial](../pkg/eddatui/shell_tests.blood). Default theme and an override at four colour depths. The shell exposes three status badges. |
 | Terminal detection, session lifecycle and recovery | TERM-001, TERM-003 | [Partial](../tests/terminal_session.py). Linux PTY and [WezTerm controls](../docs/windows.md#linux-emulator-control) tested. [Windows selects plain output](../docs/windows.md). Native Windows and macOS unverified. |
-| Screen navigation, keyboard, paste, mouse and wake handling | TERM-002 | [Partial](../docs/events.md). Headless routing and private Linux wake and close tests. Live consoles remain unverified. |
+| Screen navigation, keyboard, paste, mouse and wake handling | TERM-002 | [Partial](../docs/events.md). Headless routing and private Linux wake and close tests. [Linux WezTerm key, resize and wake](../docs/console.md) observed on a virtual display. Physical consoles untested. |
 | Optional CLI runner and plain output | TERM-004 | [Partial](../docs/runner.md). Global options, dispatch and piped streams tested. Live console entry unverified. |
 | OSC 7501 program status | TERM-005 | [Partial](../pkg/eddatui/program_status_tests.blood). Caller-routed negotiation, limits and cleanup tested. Emulator support unverified. |
 | Streaming text, cached layout and exclusions | TEXT-001, TEXT-002, TEXT-003 | [Partial](../pkg/eddatui/prepared_tests.blood). Styled chunks and [cached exclusion layout](../pkg/eddatui/layout_tests.blood) tested. [Streaming replay](../docs/stream.md) compares six frame classes. General Rust layout equivalence unverified. |
 | JSON graph validation, binding and sanitisation | SPEC-001, SPEC-002 | [Partial](../pkg/eddatui/spec_tests.blood). Three templates validated. [Binding tests](../pkg/eddatui/spec_walk_tests.blood) cover sanitisation and traversal limits. See the [catalogue](../docs/catalogue.md) for layout coverage. |
 | Custom components, responsive catalogue and charts | SPEC-003, SPEC-004 | [Partial](../examples/weather/weather_tests.blood). External renderer and [responsive components and charts](../docs/catalogue.md). HeatMap is a placeholder. Exact Rust styling unverified. |
-| Graph layout, selection, viewport and graph changes | FLOW-001, FLOW-002, FLOW-003 | [Partial](../docs/graph.md). Cell layout, fit, zoom, pan, selection and dragging. History and rebuilds remain open. |
-| Forms, wrappers, modals and overlays | KIT-001 | [Partial](../docs/forms.md). Focus, modal and palette traces on the headless grid. Live input unverified. |
+| Graph layout, selection, viewport and graph changes | FLOW-001, FLOW-002, FLOW-003 | [Partial](../docs/graph.md). Cell layout, fit, zoom, pan, selection and dragging. [History and rebuilds](../docs/history.md) use bounded graphs. Large graph performance unverified. |
+| Forms, wrappers, modals and overlays | KIT-001 | [Partial](../docs/forms.md). Control visibility, disabled states, focus, modals and palettes on the headless grid. No generic widget wrappers. Live input unverified. |
 | Multiline editor and protected context | KIT-002 | [Partial](../docs/editor.md). Protected edits, line endings and save outcomes. Live editing unverified. |
 | Data tables, trees and searchable logs | KIT-003 | [Partial](../docs/navigation.md). Stable selections, search and bounded painting on 10,000 rows. Live scrolling unverified. |
 | Toasts and stacked notifications | KIT-004 | [Partial](../docs/toasts.md). Wrapped, clipped notifications with overlay ordering. Live display unverified. |

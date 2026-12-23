@@ -34,7 +34,10 @@ Prototype review, target qualification and an independently installable experime
 - **Expected Outcome:** For Linux, macOS and Windows on x86-64 and arm64, distinguish build, headless, live console and recovery results. Record compiler, OS, terminal and architecture. Report idle CPU, frame latency distribution, memory and output bytes for the same streaming, scrolling and overlay traces. Mark untested combinations explicitly.
 - **Validation:** `blood test` on the documented targets with per-target pass and skip counts. Attach native interactive evidence for each supported target, including resize, interrupted exit and a worker wake. Preserve failed cases and benchmark commands.
 - **Dependencies:** QUAL-001, TERM-003, KIT-003, KIT-004, KIT-005
-- **Status:** Ready
+- Verification mapping: plans/verification/QUAL-002.md
+- **Files:** examples/qualify, workspace.blood, tests/qualify.py, docs/{qualification,console}.md
+- **Evidence:** Compare the [six targets and three matched traces](../../docs/qualification.md). On native Linux x86-64 in WezTerm a key, quiet wake, resize, normal exit and SIGINT passed. Five other target combinations and physical consoles remain untested.
+- **Status:** In Progress
 
 ### QUAL-003: Rehearse installation from a pinned revision
 

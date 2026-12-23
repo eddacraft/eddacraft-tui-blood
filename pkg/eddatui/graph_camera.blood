@@ -35,7 +35,7 @@ pub fn Graph.fit(mut graph: Graph) { graph.auto_fit = true }
 /// Select and centre a node at 1:1, even before the first visible draw.
 pub fn Graph.zoom_to_read(mut graph: Graph, key: str, area: ui.tokens.Area) -> bool {
     for node in graph.scene.nodes {
-        if node.key != key { continue }
+        if node.key != key || graph_hidden(graph, node.id.index()) { continue }
         let r = graph_rect(graph, node)
         graph.selected_node = .Some(node.id.index())
         graph.auto_fit = false
