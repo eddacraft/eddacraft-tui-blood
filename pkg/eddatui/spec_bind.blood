@@ -1,0 +1,111 @@
+namespace eddatui
+
+/// Absolute terminal coordinates. Zero width or height means no drawing.
+@derive(Copy, Eq)
+pub struct SpecArea {
+    pub x: u64 = 0,
+    pub y: u64 = 0,
+    pub width: u64,
+    pub height: u64,
+}
+
+/// Display a prepared scalar. Missing or structured values have no scalar label.
+pub fn display_value(value: std.json.Value) -> str {
+    match value {
+        .Str { value: text } => text.clone(),
+        .Bool { .. } => value.encode(),
+        .Number { .. } => value.encode(),
+        _ => "—",
+    }
+}
+
+priv const PROP_ENTRIES: u64 = 1000;
+
+priv fn prop_limit(area: SpecArea) -> u64 {
+    let cells = area.width.saturating_mul(area.height)
+    std.num.max(1024u64, cells.saturating_mul(4))
+}
+
+priv fn clean_text(text: str, limit: u64) -> str {
+    let left = limit
+    let clean = ""
+    for c in text.chars() {
+        if left == 0 { break }
+        left -= 1
+        if terminal.is_term_hazard(c) || (c >= 0x200b && c <= 0x200d)
+            || (c >= 0x2060 && c <= 0x2064) || (c >= 0x206a && c <= 0x206f)
+            || c == 0xfeff { continue }
+        clean.push_char(c)
+    }
+    clean
+}
+
+// A props bag contains expressions. A value read from data never does.
+@derive(Copy)
+priv enum BindMode { Bag, Expression, Data }
+
+priv fn resolve_data(data: std.json.Value, path: str, limit: u64) -> std.json.Value {
+    // Never reinterpret a truncated path as a reference to a different key.
+    if path.len() > limit {
+        let left = limit
+        for c in path.chars() {
+            if left == 0 { return .Null }
+            left -= 1
+        }
+    }
+    let node: view std.json.Value = data
+    let parts = path.split_views(".")
+    for i: u64 in 0..parts.len() {
+        let part = parts[i]
+        if part.is_empty() { continue }
+        if node.is_array() {
+            let index = try { std.num.parse_u64(part)? } catch {
+                std.Malformed { .. } => return .Null,
+                std.Overflow { .. } => return .Null,
+            }
+            let .Some(next) = node.at_view(index) else { return .Null }
+            node = next
+        } else {
+            let .Some(next) = node.get_view(part) else { return .Null }
+            node = next
+        }
+    }
+    bind_value(node, data, .Data, limit)
+}
+
+priv fn bind_value(v: std.json.Value, data: std.json.Value, mode: BindMode, limit: u64) -> std.json.Value {
+    let child: BindMode = if mode is .Data { .Data } else { .Expression }
+    match v {
+        .Object { keys, values } => {
+            if mode is .Expression && keys.len() == 1 && keys.get(0) == r#"$data"# {
+                if values.get(0).as_str_view() is .Some(path) {
+                    return resolve_data(data, path, limit)
+                }
+            }
+            let seen = Set.new<str>()
+            let names = std.buf.new<str>()
+            let members = std.buf.new<std.json.Value>()
+            for i: u64 in 0..std.num.min(keys.len(), PROP_ENTRIES) {
+                let name = clean_text(keys.get(i), limit)
+                if !seen.insert(name.clone()) { continue }
+                names.push(name)
+                members.push(bind_value(values.get(i), data, child, limit))
+            }
+            .Object { keys: names, values: members }
+        },
+        .List { items } => {
+            let values = std.buf.new<std.json.Value>()
+            for i: u64 in 0..std.num.min(items.len(), PROP_ENTRIES) {
+                values.push(bind_value(items.get(i), data, child, limit))
+            }
+            .List { items: values }
+        },
+        .Str { value } => .Str { value: clean_text(value, limit) },
+        _ => v.clone(),
+    }
+}
+
+/// Bind each value in a props bag against the same read-only data context.
+pub fn bind_props(props: std.json.Value, data: std.json.Value, area: SpecArea) -> std.json.Value {
+    bind_value(props, data, .Bag, prop_limit(area))
+}

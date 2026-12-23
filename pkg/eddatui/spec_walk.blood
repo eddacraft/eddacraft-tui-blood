@@ -1,0 +1,82 @@
+namespace eddatui
+
+/// Callbacks receive identical prepared props. Only paint can access the grid.
+@derive(Copy)
+pub struct SpecComponent<S> {
+    pub paint: fn(mut S, std.json.Value, SpecArea, mut terminal.Grid) -> (),
+    pub layout: fn(mut S, std.json.Value, SpecArea, u64) -> Vec<SpecArea>,
+}
+
+priv fn clipped_area(request: SpecArea, parent: SpecArea) -> SpecArea {
+    let x = std.num.max(request.x, parent.x)
+    let y = std.num.max(request.y, parent.y)
+    let right = std.num.min(request.x.saturating_add(request.width), parent.x.saturating_add(parent.width))
+    let bottom = std.num.min(request.y.saturating_add(request.height), parent.y.saturating_add(parent.height))
+    SpecArea { x, y, width: right.saturating_sub(x), height: bottom.saturating_sub(y) }
+}
+
+priv fn marker(mut grid: terminal.Grid, area: SpecArea, text: str) {
+    let _ = terminal.put_str_clipped(mut grid, area.x, area.y, area.width, text, terminal.style_fg(Theme {}.muted))
+}
+
+priv const DEPTH_LIMIT: u64 = 64;
+priv const VISIT_LIMIT: u64 = 4096;
+
+/// Draw without requiring validation. Return the number of nonempty visits.
+pub fn render_spec<S: std.Storable>(
+    spec: RenderSpec, data: std.json.Value, components: Map<str, SpecComponent<S>>,
+    mut state: S, mut grid: terminal.Grid, request: SpecArea,
+) -> u64 {
+    let area = clipped_area(request, SpecArea { width: grid.cols, height: grid.rows })
+    let visits = 0u64
+    visit_element(spec, data, components, mut state, mut grid, area, spec.root, 0, mut visits)
+    visits
+}
+
+priv fn visit_element<S: std.Storable>(
+    spec: RenderSpec, data: std.json.Value, components: Map<str, SpecComponent<S>>,
+    mut state: S, mut grid: terminal.Grid, area: SpecArea, id: str, depth: u64, mut visits: u64,
+) {
+    if area.width == 0 || area.height == 0 { return }
+    visits += 1
+    if visits == VISIT_LIMIT {
+        marker(mut grid, area, "[render budget reached]")
+        return
+    }
+    if depth >= DEPTH_LIMIT {
+        marker(mut grid, area, "[max render depth reached]")
+        return
+    }
+    let .Some(element) = spec.elements.get_view(id) else {
+        marker(mut grid, area, "[missing: ${clean_text(id, prop_limit(area))}]")
+        return
+    }
+    let .Some(component) = components.get_view(element.component) else {
+        marker(mut grid, area, "[${clean_text(element.component, prop_limit(area))}: not available in terminal]")
+        return
+    }
+    if !element.props.is_object() {
+        marker(mut grid, area, "[invalid props]")
+        return
+    }
+    let props = bind_props(element.props, data, area)
+    let paint = component.paint
+    paint(mut state, props, area, mut grid)
+    let count = std.num.min(element.children.len(), VISIT_LIMIT - visits)
+    let boxes = layout_boxes(component, mut state, props, area, count)
+    for i: u64 in 0..boxes.len() {
+        if visits == VISIT_LIMIT { break }
+        let child_area = clipped_area(boxes[i], area)
+        visit_element(spec, data, components, mut state, mut grid, child_area, element.children[i], depth + 1, mut visits)
+    }
+}
+
+// The returned rectangles own their coordinates, leaving callback state
+// available to the next child.
+priv fn layout_boxes<S: std.Storable>(
+    component: SpecComponent<S>, mut state: S, props: std.json.Value, area: SpecArea, count: u64,
+) -> Vec<SpecArea> from {} {
+    let layout = component.layout
+    let boxes = layout(mut state, props, area, count)
+    boxes.slice(0, std.num.min(count, boxes.len()))
+}

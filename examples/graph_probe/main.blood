@@ -1,0 +1,88 @@
+namespace graph_probe
+
+pub fn main() needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, mermaid.Error } {
+    let name = std.sys.Env.var("GRAPH_CASE") ?? "diamond"
+    let s = scene(name)?
+    std.sys.Stdio.write_out(snapshot(render(s), name))?
+    if std.sys.Env.var("GRAPH_GEOMETRY").is_some() {
+        std.sys.Stdio.write_out("scene ${s.width} x ${s.height}\n")?
+        for node in s.nodes {
+            let r = node.rect
+            std.sys.Stdio.write_out("${node.key} box ${r.x} ${r.y} ${r.w} ${r.h}\n")?
+        }
+        for edge in s.edges {
+            std.sys.Stdio.write_out("${edge.from.index()}>${edge.to.index()}")?
+            for p in edge.waypoints { std.sys.Stdio.write_out(" (${p.x},${p.y})")? }
+            std.sys.Stdio.write_out("\n")?
+        }
+        for label in s.labels {
+            std.sys.Stdio.write_out("${label.text} label ${label.x} ${label.y} ${label.w} ${label.h}\n")?
+        }
+    }
+}
+
+priv fn line_box(text: str) -> mermaid.TextBox {
+    mermaid.TextBox { w: text.str_width().to_f32() * 8.0, h: 16.0 }
+}
+
+priv fn limits() -> mermaid.Limits { mermaid.Limits { max_nodes: 4 } }
+
+@derive(Copy)
+priv struct CellMeasure {}
+
+impl mermaid.TextMeasure for CellMeasure {
+    fn measure_line(_m: Self, text: str, _font: mermaid.FontSpec) -> mermaid.TextBox {
+        line_box(text)
+    }
+
+    // Mermaid measures individual lines and performs word breaking itself.
+    fn measure_wrap(_m: Self, text: str, _font: mermaid.FontSpec, _max_w: f32) -> mermaid.TextBox {
+        line_box(text)
+    }
+}
+
+// Insert explicit breaks in this generated identifier only. The last emoji
+// would straddle columns 17 and 18 if the string were split by cell count.
+priv fn wrapped_identifier(text: str) -> str {
+    let out = ""
+    let width: u64 = 0
+    let start: u64 = 0
+    while start < text.len {
+        let end = text.cluster_at(start).end
+        let cluster = text[start..end]
+        let cells = cluster.str_width()
+        if width + cells > 17 {
+            out.push("<br>")
+            width = 0
+        }
+        out.push(cluster)
+        width += cells
+        start = end
+    }
+    out
+}
+
+priv fn source(name: str) -> str {
+    if name == "diamond" { return "flowchart TD\nA --> B\nA --> C\nB --> D\nC --> D" }
+    if name == "cycle" { return "flowchart TD\nA --> B --> C --> A" }
+    if name == "components" { return "flowchart LR\nA --> B\nC --> D" }
+    if name == "nested" {
+        return "flowchart TD\nsubgraph Outer\nsubgraph Inner\nA --> B\nend\nB --> C\nend"
+    }
+    if name == "unicode" || name == "wrapped" {
+        let label = "release/界é👩‍💻/components/graph/versions/2026/12/23/very-long-unbroken-identifier/界é👩‍💻"
+        if name == "wrapped" { label = wrapped_identifier(label) }
+        return "flowchart TD\nA[$label] --> B"
+    }
+    ""
+}
+
+priv fn scene(name: str) -> mermaid.Scene fails { mermaid.Error } {
+    let diagram = mermaid.parse_with_limits(source(name), limits())?
+    let style = mermaid.Style.dark()
+    style.limits = limits()
+    style.auto_turn = false
+    style.node_pad_y = 16.0
+    style.rank_spacing = 48.0
+    mermaid.layout_with(diagram, style, CellMeasure {})?
+}

@@ -22,7 +22,10 @@ Layout feasibility, cell rasterisation, hit testing, viewport state and large gr
 - **Expected Outcome:** Prototype a scene-to-cell adapter with a terminal text measurer. Compare a diamond, cycle, disconnected nodes, nested groups and long Unicode labels. Record edge collisions, label clipping, time, memory and size limits. Choose reuse, a dedicated layout, or deferral with reasons.
 - **Validation:** `blood test -k graph_probe` reproduces the cases with deterministic node IDs and saved frames. Document failures alongside successes. Keep follow-up implementation in Draft until a viable approach is selected.
 - **Dependencies:** BASE-002
-- **Status:** Ready
+- Verification mapping: plans/verification/FLOW-001.md
+- **Files:** `examples/graph_probe/`, `tests/fixtures/graph/`, `tests/observe_graph.py`, [observations](../../docs/flow.md)
+- **Evidence:** Ten tests and 18 fresh Linux processes cover five scenes and a wrapped variant. The raw label clips at 80 columns. Six grapheme-safe lines preserve the label and edge. Keep interactive work in Draft pending QUAL-001.
+- **Status:** In Progress
 
 ### FLOW-002: Draw a selectable, pannable graph
 

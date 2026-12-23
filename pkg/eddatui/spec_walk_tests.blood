@@ -1,0 +1,207 @@
+namespace eddatui
+
+priv struct Recording {
+    largest_layout: u64 = 0,
+    painted: Vec<std.json.Value> = Vec.new<std.json.Value>(),
+    laid_out: Vec<std.json.Value> = Vec.new<std.json.Value>(),
+}
+
+priv fn record_paint(mut log: Recording, props: std.json.Value, area: SpecArea, mut grid: terminal.Grid) {
+    log.painted.push(props.clone())
+    if props.get_view("label") is .Some(value) {
+        let _ = terminal.put_str_clipped(mut grid, area.x, area.y, area.width, display_value(value), terminal.style_fg(.Default))
+    }
+}
+
+priv fn record_layout(mut log: Recording, props: std.json.Value, area: SpecArea, count: u64) -> Vec<SpecArea> {
+    log.laid_out.push(props.clone())
+    log.largest_layout = std.num.max(count, log.largest_layout)
+    let boxes = Vec.new<SpecArea>()
+    for i: u64 in 0..count { boxes.push(area) }
+    boxes
+}
+
+priv fn draw_recording(
+    spec: RenderSpec, data: std.json.Value, mut log: Recording, mut grid: terminal.Grid, area: SpecArea,
+) -> u64 {
+    let components = Map.new<str, SpecComponent<Recording>>()
+    components.insert("Record", SpecComponent<Recording> { paint: record_paint, layout: record_layout })
+    render_spec(spec, data, components, mut log, mut grid, area)
+}
+
+priv fn record_spec(move props: std.json.Value) -> RenderSpec {
+    let spec = RenderSpec { root: "a", title: "", version: "1", elements: Map.new<str, SpecElement>() }
+    spec.elements.insert("a", SpecElement { component: "Record", props })
+    spec
+}
+
+test "spec_bounds BIND-SAFE@1 literal and bound values and keys are clean at paint and layout" {
+    let props = std.json.Value.parse(r#"{"label":"\u001bA\u007f\u009b\u0007\r\n\t\u061c\u200b\u200c\u200d\u200e\u200f\u202a\u202e\u2060\u2064\u2066\u2069\u206a\u206f\ufeffé界","nest\u202eed":[{"ok":"first","ok\u0007":"second","value":{"$data":"obj"}}]}"#)?
+    let data = std.json.Value.parse(r#"{"obj":[{"n\u200dame":"\u0000\u0080\u202e\u2069π","n\u200bame":"alias"}]}"#)?
+    let expected = std.json.Value.parse(r#"{"label":"Aé界","nested":[{"ok":"first","value":[{"name":"π"}]}]}"#)?
+    let grid = terminal.new_grid(20, 1)
+    let log = Recording {}
+    let _ = draw_recording(record_spec(props), data, mut log, mut grid, SpecArea { width: 20, height: 1 })
+    assert log.painted.len() == 1 && log.painted[0] == expected
+    assert log.laid_out.len() == 1 && log.laid_out[0] == expected
+    assert capture(grid, "").row(0) == "Aé界"
+}
+
+test "spec_bounds BIND-SAFE@1 malformed props, unsafe names and dangling IDs produce safe markers" {
+    let grid = terminal.new_grid(50, 1)
+    let area = SpecArea { width: 50, height: 1 }
+    let log = Recording {}
+    let spec = record_spec(.Null)
+    assert draw_recording(spec, .Null, mut log, mut grid, area) == 1
+    assert capture(grid, "").row(0) == "[invalid props]"
+    terminal.clear(mut grid)
+    let hostile = std.json.Value.parse(r#""\u001bGone\u0007\u200d\u202e""#)?.as_str() ?? ""
+    spec.elements.insert("a", SpecElement { component: hostile.clone(), children: ["missing"] })
+    assert draw_recording(spec, .Null, mut log, mut grid, area) == 1
+    assert capture(grid, "").row(0) == "[Gone: not available in terminal]"
+    terminal.clear(mut grid)
+    spec.root = hostile
+    assert draw_recording(spec, .Null, mut log, mut grid, area) == 1
+    assert capture(grid, "").row(0) == "[missing: Gone]"
+    assert log.painted.is_empty() && log.laid_out.is_empty()
+}
+
+priv fn check_text_budget(area: SpecArea, limit: u64) fails { std.json.Bad } {
+    let prefix = "界".repeat(limit)
+    let fewer = "π".repeat(limit - 1)
+    let props = std.json.Value.parse(r#"{"exact":"P","one":"P!","data":{"$data":"nested"},"P1":"first","P2":"second"}"#.replace("P", prefix))?
+    let data = std.json.Value.parse(r#"{"nested":[{"P!":"P!","removed":"\u0007Q!"}]}"#.replace("P", prefix).replace("Q", fewer))?
+    let expected = std.json.Value.parse(r#"{"exact":"P","one":"P","data":[{"P":"P","removed":"Q"}],"P":"first"}"#.replace("P", prefix).replace("Q", fewer))?
+    let grid = terminal.new_grid(area.width, area.height)
+    let log = Recording {}
+    let _ = draw_recording(record_spec(props), data, mut log, mut grid, area)
+    assert log.painted.len() == 1 && log.painted[0] == expected
+    assert log.laid_out.len() == 1 && log.laid_out[0] == expected
+}
+
+test "spec_bounds BIND-LIMIT@1 BIND-SAFE@1 area budgets count input scalars and retain the first truncated key" {
+    check_text_budget(SpecArea { width: 1, height: 1 }, 1024)?
+    check_text_budget(SpecArea { width: 20, height: 16 }, 1280)?
+}
+
+priv fn large_props(count: u64) -> std.json.Value fails { std.json.Bad } {
+    let out = std.json.Writer.new()
+    out.begin_object()
+    out.key("array")
+    out.begin_array()
+    for i: u64 in 0..count { out.u64(i) }
+    out.end_array()
+    out.key("object")
+    out.begin_object()
+    for i: u64 in 0..count { out.field_u64("k$i", i) }
+    out.end_object()
+    out.key("bound")
+    out.begin_object()
+    out.field_str(r#"$data"#, "")
+    out.end_object()
+    for i: u64 in 3..count { out.field_u64("k$i", i) }
+    out.end_object()
+    std.json.Value.parse(out.finish())?
+}
+
+priv fn check_collection(value: std.json.Value, count: u64) fails { NotFound } {
+    let last = count - 1
+    assert value.len() == count && value.get("k$last")?.as_u64() == .Some(last)
+    let .Some(array) = value.get_view("array") else { fail NotFound {} }
+    let .Some(object) = value.get_view("object") else { fail NotFound {} }
+    assert array.len() == count && array.at(last)?.as_u64() == .Some(last)
+    assert object.len() == count && object.get("k$last")?.as_u64() == .Some(last)
+}
+
+test "spec_bounds BIND-LIMIT@1 caps literal and bound collections before each callback" {
+    for count: u64 in 999..1002 {
+        let grid = terminal.new_grid(1, 1)
+        let log = Recording {}
+        let spec = record_spec(large_props(count)?)
+        let _ = draw_recording(spec, large_props(count)?, mut log, mut grid, SpecArea { width: 1, height: 1 })
+        let expected = if count == 1001 { 1000u64 } else { count }
+        assert log.painted.len() == 1 && log.laid_out.len() == 1
+        check_collection(log.painted[0], expected)?
+        check_collection(log.painted[0].get("bound")?, expected)?
+        check_collection(log.laid_out[0], expected)?
+        check_collection(log.laid_out[0].get("bound")?, expected)?
+    }
+}
+
+test "spec_bounds BIND-WALK@1 zero-sized and off-grid areas incur no visits" {
+    let spec = record_spec(std.json.Value.parse(r#"{"label":"skip"}"#)?)
+    let grid = terminal.new_grid(20, 1)
+    let log = Recording {}
+    assert draw_recording(spec, .Null, mut log, mut grid, SpecArea { width: 0, height: 1 }) == 0
+    assert draw_recording(spec, .Null, mut log, mut grid, SpecArea { width: 20, height: 0 }) == 0
+    assert draw_recording(spec, .Null, mut log, mut grid, SpecArea { x: 20, width: 1, height: 1 }) == 0
+    assert log.painted.is_empty() && log.laid_out.is_empty()
+    assert capture(grid, "").row(0) == ""
+}
+
+priv fn chain(length: u64, fanout: u64) -> RenderSpec {
+    let spec = RenderSpec { root: "0", title: "", version: "1", elements: Map.new<str, SpecElement>() }
+    for i: u64 in 0..length {
+        let children = Vec.new<str>()
+        if i + 1 < length {
+            for j: u64 in 0..fanout { children.push("${i + 1}") }
+        }
+        spec.elements.insert("$i", SpecElement { component: "Record", children })
+    }
+    spec
+}
+
+test "spec_bounds BIND-WALK@1 depth zero through 63 render and visit 65 is a marker" {
+    let area = SpecArea { width: 32, height: 1 }
+    let grid = terminal.new_grid(32, 1)
+    let log = Recording {}
+    assert draw_recording(chain(64, 1), .Null, mut log, mut grid, area) == 64
+    assert log.painted.len() == 64 && log.laid_out.len() == 64
+    assert capture(grid, "").row(0) == ""
+    let deep = Recording {}
+    assert draw_recording(chain(1000, 1), .Null, mut deep, mut grid, area) == 65
+    assert deep.painted.len() == 64 && deep.laid_out.len() == 64
+    assert capture(grid, "").row(0) == "[max render depth reached]"
+    terminal.clear(mut grid)
+    let cycle = chain(1, 1)
+    cycle.elements.insert("0", SpecElement { component: "Record", children: ["0"] })
+    let looped = Recording {}
+    assert draw_recording(cycle, .Null, mut looped, mut grid, area) == 65
+    assert looped.painted.len() == 64 && looped.laid_out.len() == 64
+    assert capture(grid, "").row(0) == "[max render depth reached]"
+}
+
+test "spec_bounds BIND-WALK@1 repeated children draw twice and a shared DAG spends one budget per draw" {
+    let area = SpecArea { width: 32, height: 1 }
+    let grid = terminal.new_grid(32, 1)
+    let small = chain(2, 2)
+    small.elements.insert("1", SpecElement { component: "Record", props: std.json.Value.parse(r#"{"label":"child"}"#)? })
+    let twice = Recording {}
+    assert draw_recording(small, .Null, mut twice, mut grid, area) == 3
+    assert twice.painted.len() == 3 && twice.laid_out.len() == 3
+    assert twice.painted[1].get("label")?.as_str() == .Some("child")
+    assert twice.painted[2] == twice.painted[1] && twice.laid_out[2] == twice.laid_out[1]
+    assert capture(grid, "").row(0) == "child"
+
+    let shared = chain(13, 2)
+    let first = terminal.new_grid(32, 1)
+    let log = Recording {}
+    assert draw_recording(shared, .Null, mut log, mut first, area) == 4096
+    assert log.painted.len() == 4095 && log.laid_out.len() == 4095
+    assert capture(first, "").row(0) == "[render budget reached]"
+    let second = terminal.new_grid(32, 1)
+    let again = Recording {}
+    assert draw_recording(shared, .Null, mut again, mut second, area) == 4096
+    assert again.painted.len() == 4095 && again.laid_out.len() == 4095
+    assert capture(first, "") == capture(second, "")
+}
+
+test "spec_bounds BIND-WALK@1 layout requests never exceed the remaining visit allowance" {
+    let grid = terminal.new_grid(32, 1)
+    let log = Recording {}
+    let area = SpecArea { width: 32, height: 1 }
+    assert draw_recording(chain(2, 10000), .Null, mut log, mut grid, area) == 4096
+    assert log.largest_layout == 4095
+    assert log.painted.len() == 4095 && log.laid_out.len() == 4095
+    assert capture(grid, "").row(0) == "[render budget reached]"
+}

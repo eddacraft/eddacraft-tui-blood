@@ -1,0 +1,175 @@
+namespace graph_probe
+
+test "graph_probe FLOW-SCENE@1 measurement matches grid advance per cluster" {
+    let samples: Vec<str> = ["界", "é", "👩‍💻"]
+    for i: u64 in 0..samples.len() {
+        let grid = terminal.new_grid(8, 1)
+        let text = samples[i]
+        let advance = terminal.put_str(mut grid, 0, 0, text, terminal.style_fg(.Default))
+        assert advance == terminal.cell_width(grid, 0, 0).to_u64()
+        assert terminal.cell_text(grid, 0, 0) == text
+        assert line_box(text).w == advance.to_f32() * 8.0
+    }
+}
+
+test "graph_probe FLOW-COST@1 four isolated nodes pass and five exceed Nodes" {
+    let four = "flowchart TD\nA\nB\nC\nD\n"
+    let _ = mermaid.parse_with_limits(four, limits())?
+    let fifth = try mermaid.parse_with_limits("${four}E\n", limits())
+    assert fifth is .Err(mermaid.Error.LimitExceeded { kind: .Nodes, limit: 4, .. })
+}
+
+priv fn finite_box(box: mermaid.Rect) {
+    assert std.f32.is_finite(box.x) && std.f32.is_finite(box.y)
+    assert std.f32.is_finite(box.w) && std.f32.is_finite(box.h)
+    assert box.w > 0.0 && box.h > 0.0
+}
+
+priv fn check_scene(s: mermaid.Scene, keys: [str], routes: str) {
+    assert std.f32.is_finite(s.width) && s.width > 0.0
+    assert std.f32.is_finite(s.height) && s.height > 0.0
+    assert s.nodes.len() == keys.len
+    for i: u64 in 0..s.nodes.len() {
+        let node = s.nodes[i]
+        assert node.id.index() == i && node.key == keys[i]
+        finite_box(node.rect)
+    }
+    let actual = ""
+    for i: u64 in 0..s.edges.len() {
+        let edge = s.edges[i]
+        assert edge.id.index() == i && edge.head_to is .Normal && edge.head_from is .None
+        actual.push("${edge.from.index()}>${edge.to.index()} ")
+        assert edge.waypoints.len() >= 2
+        for p in edge.waypoints {
+            assert std.f32.is_finite(p.x) && std.f32.is_finite(p.y)
+        }
+    }
+    assert actual == routes
+    for label in s.labels {
+        finite_box(mermaid.Rect.new(label.x, label.y, label.w, label.h))
+    }
+    for group in s.subgraphs {
+        finite_box(group.rect)
+        finite_box(group.title_rect)
+    }
+}
+
+test "graph_probe FLOW-SCENE@1 directed diamond" {
+    check_scene(scene("diamond")?, ["A", "B", "C", "D"], "0>1 0>2 1>3 2>3 ")
+}
+
+test "graph_probe FLOW-SCENE@1 preserves cycle, components, nesting and long text" {
+    check_scene(scene("cycle")?, ["A", "B", "C"], "0>1 1>2 2>0 ")
+    check_scene(scene("components")?, ["A", "B", "C", "D"], "0>1 2>3 ")
+    let nested = scene("nested")?
+    check_scene(nested, ["A", "B", "C"], "0>1 1>2 ")
+    assert nested.subgraphs.len() == 2
+    let outer = nested.subgraphs[0]
+    let inner = nested.subgraphs[1]
+    assert outer.id.index() == 0 && outer.key == "Outer" && outer.parent.is_none()
+    assert inner.id.index() == 1 && inner.key == "Inner" && inner.parent == .Some(outer.id)
+    let unicode = scene("unicode")?
+    check_scene(unicode, ["A", "B"], "0>1 ")
+    assert unicode.nodes[0].lines.len() == 1
+    assert unicode.nodes[0].lines[0].contains("界é👩‍💻") && unicode.nodes[0].lines[0].str_width() > 80
+}
+
+priv fn edge(id: u64, from: u64, to: u64, a: mermaid.Pt, b: mermaid.Pt) -> mermaid.LayoutEdge {
+    mermaid.LayoutEdge {
+        id: mermaid.EdgeId.of(id), from: mermaid.NodeId.of(from), to: mermaid.NodeId.of(to),
+        line: .Solid, head_from: .None, head_to: .Normal, reversed: false, self_loop: false,
+        waypoints: [a, b],
+    }
+}
+
+test "graph_probe FLOW-LOSS@1 clear, crossing and shared port" {
+    let canvas = canvas_for(7, 7)
+    let start = mermaid.Pt.new(0.0, 48.0)
+    route(mut canvas, edge(0, 0, 1, start, mermaid.Pt.new(48.0, 48.0)))
+    assert canvas.loss == Loss {}
+    route(mut canvas, edge(1, 0, 2, start, mermaid.Pt.new(0.0, 96.0)))
+    assert canvas.loss == Loss {}
+    route(mut canvas, edge(2, 3, 4, mermaid.Pt.new(24.0, 0.0), mermaid.Pt.new(24.0, 96.0)))
+    assert canvas.loss.shared == 1
+    assert terminal.cell_text(canvas.grid, 3, 3) == "+"
+}
+
+priv fn continuations(frame: eddatui.Frame) {
+    for i: u64 in 0..frame.cells.len() {
+        let cell = frame.cells[i]
+        if cell.width == 0 {
+            assert i % frame.cols > 0 && frame.cells[i - 1].width == 2 && cell.text == ""
+        } else if cell.width == 2 {
+            assert i % frame.cols + 1 < frame.cols && frame.cells[i + 1].width == 0
+        } else {
+            assert cell.width == 1
+        }
+    }
+}
+
+test "graph_probe FLOW-LOSS@1 crop through a wide glyph preserves blanks" {
+    let canvas = canvas_for(3, 1)
+    write_label(mut canvas, 1, 0, "a界")
+    let frame = eddatui.capture(canvas.grid, "")
+    assert !visible(frame, 1, 0, "a界")
+    assert visible(frame, 1, 0, "a")
+    assert frame.cells[2].text == " "
+    continuations(frame)
+}
+
+test "graph_probe FLOW-LOSS@1 counts occupied node and label cells before overpaint" {
+    let canvas = canvas_for(7, 5)
+    outline(mut canvas, mermaid.Rect.new(16.0, 16.0, 16.0, 32.0), .Some(mermaid.NodeId.of(4)))
+    let left = mermaid.Pt.new(0.0, 32.0)
+    let right = mermaid.Pt.new(48.0, 32.0)
+    route(mut canvas, edge(0, 0, 1, left, right))
+    route(mut canvas, edge(1, 2, 3, right, left))
+    write_label(mut canvas, 2, 2, "界")
+    assert canvas.loss.in_node == 3 && canvas.loss.on_label == 2
+    assert canvas.loss.shared == 7
+    let frame = eddatui.capture(canvas.grid, "")
+    assert visible(frame, 2, 2, "界")
+    continuations(frame)
+}
+
+test "graph_probe FLOW-SCENE@1 FLOW-LOSS@1 repeats standard and wrapped captures and defect counts" {
+    provide { std.sys.Host } {
+        let names: Vec<str> = ["diamond", "cycle", "components", "nested", "unicode", "wrapped"]
+        for name in names {
+            let first = render(scene(name)?)
+            let again = render(scene(name)?)
+            assert first.frame == again.frame && first.loss == again.loss
+            assert first.frame.cols == 80 && first.frame.rows == 24
+            continuations(first.frame)
+            let saved = std.sys.Fs.read_text("tests/fixtures/graph/${name}.frame")?
+            assert snapshot(first, name) == saved
+            assert snapshot(again, name) == saved
+        }
+    }
+}
+
+test "graph_probe FLOW-CHOICE@1 pre-wrapping preserves the identifier and its edge" {
+    let raw = scene("unicode")?
+    let wrapped = scene("wrapped")?
+    check_scene(wrapped, ["A", "B"], "0>1 ")
+    let lines = wrapped.nodes[0].lines
+    let widths: Vec<u64> = [17, 17, 17, 17, 16, 2]
+    assert lines.len() == widths.len()
+    let probe = render(wrapped)
+    let restored = ""
+    for i: u64 in 0..lines.len() {
+        assert lines[i].str_width() == widths[i]
+        assert probe.frame.row(i + 2).contains(lines[i])
+        restored.push(lines[i])
+    }
+    assert restored == raw.nodes[0].lines[0] && lines[5] == "👩‍💻"
+    assert probe.loss == Loss {}
+    continuations(probe.frame)
+}
+
+test "graph_probe FLOW-LOSS@1 missing node label counts once" {
+    let s = scene("diamond")?
+    s.nodes[0].lines.clear()
+    s.labels[0].text = ""
+    assert render(s).loss.clipped == 1
+}
