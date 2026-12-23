@@ -3,6 +3,12 @@ namespace eddatui
 /// A laid-out Mermaid flowchart. Persistent identity comes from node keys.
 pub struct Graph {
     priv scene: mermaid.Scene,
+    priv parents: Vec<Option<mermaid.SubgraphId>> = [],
+    priv folded: Set<str> = Set.new<str>(),
+    priv budget: Option<u64> = .None,
+    priv elision: Vec<u64> = [],
+    priv diff: GraphDiff = GraphDiff {},
+    priv direction: GraphSpotlight = .Off,
     priv camera: GraphCamera = GraphCamera {},
     priv auto_fit: bool = true,
     priv selected_node: Option<u64> = .None,
@@ -57,10 +63,15 @@ pub fn Graph.new(source: str) -> Graph fails { mermaid.Error } {
     if count > limit {
         fail mermaid.Error.LimitExceeded { kind: .Nodes, limit, line: 1, col: 1 }
     }
-    for i: u64 in 0..count { chart.nodes.update_at(mermaid.NodeId.of(i), graph_wrap) }
+    let parents = Vec.new<Option<mermaid.SubgraphId>>()
+    for i: u64 in 0..count {
+        let id = mermaid.NodeId.of(i)
+        parents.push(chart.nodes.at(id).subgraph)
+        chart.nodes.update_at(id, graph_wrap)
+    }
     style.rank_spacing = if count > 4 { 160.0 } else { 48.0 }
     let scene = mermaid.layout_with(mermaid.Diagram.Flowchart(move chart), style, GraphMeasure {})?
-    Graph { scene, offsets: Vec.filled(count, mermaid.Pt {}) }
+    Graph { scene, parents, offsets: Vec.filled(count, mermaid.Pt {}) }
 }
 
 priv fn graph_rect(graph: Graph, node: mermaid.LayoutNode) -> mermaid.Rect {

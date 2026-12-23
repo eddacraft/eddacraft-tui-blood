@@ -2,7 +2,7 @@
 
 | ID | Priority | Status |
 | --- | --- | --- |
-| MEDIA | low | Ready |
+| MEDIA | low | Complete |
 
 **Last reviewed:** 2026-12-23
 
@@ -50,4 +50,5 @@ Large text, text-mode image fallback and a separate evaluation of outbound graph
 - Verification mapping: plans/verification/MEDIA-003.md
 - **Files:** pkg/eddatui/image_transport*.blood, examples/image_probe, tests/observe_images.py, docs/{transport,image-display}.md
 - **Evidence:** Test the Kitty route with image_transport. The [display observer](../../docs/image-display.md) compares placements, resize and recovery with clean fallback after interrupted query and replacement on direct Linux WezTerm.
-- **Status:** In Progress
+- **Integration:** [PR #16](https://github.com/eddacraft/eddacraft-tui-blood/pull/16) at `9f60a8d`.
+- **Status:** Complete

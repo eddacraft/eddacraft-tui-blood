@@ -1,0 +1,60 @@
+namespace eddatui
+
+/// Own each parent view until back. The caller supplies a child diagram
+/// for the current selection, so keys need only be unique within a page.
+pub struct GraphHistory {
+    pub current: Graph,
+    priv parents: Vec<Graph> = [],
+}
+
+pub fn GraphHistory.new(move root: Graph) -> GraphHistory {
+    GraphHistory { current: move root }
+}
+
+pub fn GraphHistory.drill(mut history: GraphHistory, move child: Graph) {
+    let parent = std.mem.replace(mut history.current, move child)
+    parent.auto_fit = false
+    // Do not resume an old drag or hit-test against stale display geometry.
+    graph_invalidate(mut parent)
+    history.parents.push(move parent)
+}
+
+pub fn GraphHistory.back(mut history: GraphHistory) -> bool {
+    let parent = history.parents.pop() ?? return false
+    history.current = move parent
+    true
+}
+
+priv fn graph_index(scene: mermaid.Scene, key: str) -> Option<u64> {
+    for node in scene.nodes {
+        if node.key == key { return .Some(node.id.index()) }
+    }
+    .None
+}
+
+/// Parse before replacing anything. An empty string clears the diagram.
+/// Freeze the current camera until the caller explicitly requests fit.
+pub fn Graph.rebuild(mut graph: Graph, source: str) fails { mermaid.Error } {
+    let next = if source.is_empty() {
+        Graph { scene: mermaid.Scene {}, offsets: [] }
+    } else { Graph.new(source)? }
+    next.camera = graph.camera
+    next.direction = graph.direction
+    next.diff = graph_diff(graph.scene, next.scene)
+    next.auto_fit = false
+    for group in next.scene.subgraphs {
+        if graph.collapsed(group.key) { let _ = next.folded.insert(group.key.clone()) }
+    }
+    for node in next.scene.nodes {
+        if graph_index(graph.scene, node.key) is .Some(i) {
+            next.offsets[node.id.index()] = graph.offsets[i]
+        }
+    }
+    if graph.selected() is .Some(key) {
+        next.selected_node = graph_index(next.scene, key)
+        if next.selected_node.is_none() { next.key(.Next) }
+    }
+    next.budget = graph.budget
+    graph_refresh_elision(mut next)
+    graph = move next
+}

@@ -38,7 +38,8 @@ Layout feasibility, cell rasterisation, hit testing, viewport state and large gr
 - Verification mapping: plans/verification/FLOW-002.md
 - **Files:** pkg/eddatui/graph*.blood, examples/graph, examples/session_probe, tests/{graph_example,terminal_session}.py, docs/graph.md
 - **Evidence:** Run graph_interaction for camera, pointer targets, drag and graph sessions. Compare the [viewer](../../docs/graph.md) with seven saved grids and exercise plain, keyboard and pointer paths on private PTYs.
-- **Status:** In Progress
+- **Integration:** [PR #16](https://github.com/eddacraft/eddacraft-tui-blood/pull/16) at `9f60a8d`.
+- **Status:** Complete
 
 ### FLOW-003: Restore context across graph changes
 
@@ -46,4 +47,8 @@ Layout feasibility, cell rasterisation, hit testing, viewport state and large gr
 - **Expected Outcome:** Support drill-down and return, spotlight, change highlighting, collapsed groups and expansion of elided nodes. Preserve camera and selection on rebuild when the target survives. Define a fallback for removed nodes.
 - **Validation:** `blood test -k graph_history` compares state and frames across drill-in, back, rebuild, removal and expansion on a synthetic dependency graph. Assert that returning does not refit a saved view.
 - **Dependencies:** FLOW-002
-- **Status:** Draft
+- **Decision:** Promote after FLOW-002 integrated in #16 with tested camera placement, selection, input and cleanup. Preserve those behaviours on rebuild and return.
+- Verification mapping: plans/verification/FLOW-003.md
+- **Files:** pkg/eddatui/graph*.blood, examples/graph/history_tests.blood, docs/{graph,history}.md
+- **Evidence:** Run graph_history from a separate consumer package. Compare complete styled frames after two returns, check camera retention across a resize, and verify that removal skips hidden targets. Exercise group and elision expansion, spotlight and the change list.
+- **Status:** In Progress
