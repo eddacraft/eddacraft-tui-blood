@@ -1,0 +1,41 @@
+# Optional banners and images
+
+| ID | Priority | Status |
+| --- | --- | --- |
+| MEDIA | low | Ready |
+
+**Last reviewed:** 2026-12-23
+
+## Purpose
+
+Give applications richer visuals without requiring graphics protocols for ordinary text screens.
+
+## In Scope
+
+Large text, text-mode image fallback and a separate evaluation of outbound graphics protocols.
+
+## Work Items
+
+### MEDIA-001: Render a scalable text banner
+
+- **Intent:** Make short headings legible at different cell sizes.
+- **Expected Outcome:** Provide themed block glyphs with alignment, clipping and plain-text fallback for unsupported clusters or insufficient space.
+- **Validation:** `blood test -k banner_cells` compares centred and aligned examples at several widths, including zero width, joined emoji and unsupported glyphs.
+- **Dependencies:** BASE-004
+- **Status:** Ready
+
+### MEDIA-002: Evaluate outbound terminal images
+
+- **Intent:** Establish what an application can actually display in each supported terminal.
+- **Expected Outcome:** Render a generated checkerboard as half blocks. Evaluate outbound Kitty, Sixel and iTerm2 protocols separately, including detection, multiplexers, placement, repaint, removal and bounded image dimensions. Record unsupported and untested combinations explicitly.
+- **Validation:** `blood test -k image_fallback` checks constrained dimensions, no-reply and text-only cases. Capture terminal and version evidence for each successful protocol. Decoder support alone cannot establish display support.
+- **Dependencies:** BASE-004, TERM-001
+- **Status:** Ready
+
+### MEDIA-003: Integrate proven image transports
+
+- **Intent:** Make verified graphics support optional for consumers.
+- **Expected Outcome:** Implement the transports selected after the probe. Reuse a negotiated capability result, respect overlay clipping and remove obsolete placements when resizing or leaving a screen. Keep the text fallback available.
+- **Validation:** `blood test -k image_transport` compares outbound sequences with fixtures. Repeat display, cover, resize and exit on each claimed terminal. A failed transport must fall back without corrupting the next frame.
+- **Dependencies:** MEDIA-002, KIT-001
+- **Status:** Draft

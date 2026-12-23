@@ -1,0 +1,108 @@
+# eddacraft-tui-blood roadmap
+
+## Overview
+
+Build a native Blood library for themed terminal applications. The first example
+will render a status screen without opening a terminal. It will also give us a
+repeatable way to compare layout, colour, cursor movement and input as the
+library grows.
+
+Start with [BASE-001](modules/01-foundation.aps.md#base-001-build-a-library-and-a-separate-example-consumer).
+The library is still in planning. Each validation command describes a test the
+corresponding change must supply.
+
+## Problem & Success Criteria
+
+A small demo can draw a convincing screen while hiding failures in streaming
+text, resizing or terminal recovery. We will use these checks to judge the port.
+
+- [ ] A separate Blood application renders the example through the public API.
+- [ ] Replaying the same input and clock trace yields the same styled cells and focus.
+- [ ] Streaming text, a data-bound dashboard and a graph probe have reproducible results.
+- [ ] Every claimed interactive platform has native input and teardown evidence.
+- [ ] A clean installation reproduces the documented examples and limitations.
+
+## Modules
+
+| Module | ID | Main question |
+| --- | --- | --- |
+| [Foundation](modules/01-foundation.aps.md) | BASE | Can a contributor build, test and theme a screen? |
+| [Terminal sessions](modules/02-terminal.aps.md) | TERM | Do input, background work and cleanup coexist? |
+| [Pretext](modules/03-pretext.aps.md) | TEXT | Can a growing paragraph reuse measurements as its surroundings move? |
+| [JSON rendering](modules/04-json-render.aps.md) | SPEC | Can a consumer add a renderer and supply changing data? |
+| [Flow graphs](modules/05-flow.aps.md) | FLOW | Can graph geometry become readable, interactive terminal cells? |
+| [Widgets](modules/06-widgets.aps.md) | KIT | Do controls compose and retain focus and selection? |
+| [Optional media](modules/07-media.aps.md) | MEDIA | Which terminals can display and remove images reliably? |
+| [Qualification](modules/08-qualification.aps.md) | QUAL | What can a user install and expect to work? |
+
+## Milestones
+
+1. **First screen.** Build the package, example, frame harness and contribution checks.
+2. **Feasibility review.** Exercise terminal recovery, streaming layout, a custom
+   dashboard and graph geometry. Record the evidence and recommendation in QUAL-001.
+3. **Component coverage.** Extend the catalogue and widgets. Promote the graph
+   and image tasks from Draft only after their respective probes support a design.
+   Optional features can be deferred independently.
+4. **Candidate rehearsal.** Check target support, measure performance and install
+   from a fixed Git revision. A release requires a separate decision.
+
+## Feature parity matrix
+
+The behavioural reference is the public
+[Rust 0.6.0 source snapshot](https://github.com/eddacraft/eddacraft-tui/tree/694ef32d9cdef586d4d8a3bcb242318320c90c07).
+Blood APIs can differ. Track observable behaviour in this library, even when
+the underlying toolkit already provides a primitive.
+
+| Capability | APS items | Current parity |
+| --- | --- | --- |
+| Styled snapshots and headless tests | BASE-002 | Missing |
+| Theme overrides, colour depth, shell and status badges | BASE-004 | Missing |
+| Terminal detection, session lifecycle and recovery | TERM-001, TERM-003 | Missing |
+| Screen navigation, keyboard, paste, mouse and wake handling | TERM-002 | Missing |
+| Optional CLI runner and plain output | TERM-004 | Missing |
+| OSC 7501 program status | TERM-005 | Missing |
+| Streaming text, cached layout and exclusions | TEXT-001, TEXT-002, TEXT-003 | Missing |
+| JSON graph validation, binding and sanitisation | SPEC-001, SPEC-002 | Missing |
+| Custom components, responsive catalogue and charts | SPEC-003, SPEC-004 | Missing |
+| Graph layout, selection, viewport and graph changes | FLOW-001, FLOW-002, FLOW-003 | Missing |
+| Forms, wrappers, modals and overlays | KIT-001 | Missing |
+| Multiline editor and protected context | KIT-002 | Missing |
+| Data tables, trees and searchable logs | KIT-003 | Missing |
+| Toasts and stacked notifications | KIT-004 | Missing |
+| Spinners, animations and parallel progress | KIT-005 | Missing |
+| Large text banners | MEDIA-001 | Missing |
+| Image fallback and terminal graphics | MEDIA-002, MEDIA-003 | Missing |
+
+Update the row with the implementation. Link a test or reproducible example
+for **Equivalent** or **Partial**, and name any remaining gap. Explain
+**Intentionally different** behaviour and identify **Blood-only** additions.
+Keep unimplemented features **Missing**. A successful probe alone leaves the
+feature unimplemented.
+
+## Working with the plan
+
+Read the Markdown directly or use [APS](https://github.com/eddacraft/anvil-plan-spec)
+0.9.0 from the repository root.
+
+```sh
+aps lint --strict
+aps next --strict
+aps graph
+```
+
+Ready describes the scope of an item. Its dependencies must also be complete
+before work starts. Record the test results, skipped cases and evidence when
+completing an item. Keep all examples reproducible with public or generated
+inputs. Use synthetic events, paths, data and terminal transcripts.
+
+## Technical references
+
+The initial assessment used [Blood v0.0.19](https://github.com/anomalyco/blood/releases/tag/v0.0.19).
+Recheck these interfaces when choosing the toolchain in BASE-001.
+
+- [TUI interface](https://github.com/anomalyco/blood/blob/v0.0.19/pkg/tui/INTERFACE.md)
+  and [headless test driver](https://github.com/anomalyco/blood/blob/v0.0.19/pkg/tui/harness.blood)
+- [Render and input loop](https://github.com/anomalyco/blood/blob/v0.0.19/pkg/tui/engine/settle.blood)
+  and [terminal wake channel](https://github.com/anomalyco/blood/blob/v0.0.19/pkg/terminal/wake.blood)
+- [Text width policies](https://github.com/anomalyco/blood/blob/v0.0.19/pkg/ui/tokens/text.blood)
+  and [ownership and closure rules](https://github.com/anomalyco/blood/blob/v0.0.19/docs/guide/ownership.md)

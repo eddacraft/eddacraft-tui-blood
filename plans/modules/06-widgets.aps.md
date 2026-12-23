@@ -1,0 +1,57 @@
+# Input, data and feedback widgets
+
+| ID | Priority | Status |
+| --- | --- | --- |
+| KIT | medium | Ready |
+
+**Last reviewed:** 2026-12-23
+
+## Purpose
+
+Turn Blood's built-in controls into reusable components with consistent focus, theme and sizing behaviour.
+
+## In Scope
+
+Forms, data navigation, overlays, notifications and animated feedback.
+
+## Work Items
+
+### KIT-001: Compose forms and focusable overlays
+
+- **Intent:** Make controls usable with the keyboard alone.
+- **Expected Outcome:** Compose containers, dividers, select, confirm, text input, modal dialogs and a searchable command palette. Generate help from active bindings. Hidden and disabled controls skip focus. Closing a nested overlay restores the previous focus.
+- **Validation:** `blood test -k form_focus` steps through entry, paste, Tab, reverse Tab, confirm, cancel and resize. Check padding, disabled actions, background input suppression and focus restoration.
+- **Dependencies:** QUAL-001
+- **Status:** Ready
+
+### KIT-002: Edit text with read-only context
+
+- **Intent:** Allow focused edits inside a larger document.
+- **Expected Outcome:** Preserve original line endings and surrounding read-only lines. Support dirty and saved states, cursor visibility, paging and line numbers. Keep file access optional and surface save failures without discarding edits.
+- **Validation:** `blood test -k editor_context` covers mixed line endings, multibyte edits, selections at protected boundaries, a failed save and a byte-for-byte no-edit round trip.
+- **Dependencies:** KIT-001
+- **Status:** Ready
+
+### KIT-003: Navigate tables, trees and live logs
+
+- **Intent:** Keep large collections usable as rows change.
+- **Expected Outcome:** Provide sortable tables, expandable trees with stable identities and a filterable, searchable log panel. Retain explicit tail-follow intent and selection across insertions. Bound visible-row rendering and avoid recursive traversal of deeply nested trees.
+- **Validation:** `blood test -k data_navigation` checks sorting, collapse, removal, next/previous search, append while scrolled away and return to tail. Count rendered rows in a 10,000-row fixture and exercise a deep chain.
+- **Dependencies:** QUAL-001
+- **Status:** Ready
+
+### KIT-004: Stack measured notifications
+
+- **Intent:** Keep multiline notifications readable without obscuring higher overlays.
+- **Expected Outcome:** Support severity, custom icons, wrapping, placement, gaps and a visible count limit. Measure the same grapheme widths used for painting. Clip oversized content to the available area.
+- **Validation:** `blood test -k toast_stack` checks stacked heights, wide icons, joined emoji, narrow areas and overlay order before and after resize.
+- **Dependencies:** KIT-001
+- **Status:** Ready
+
+### KIT-005: Animate progress without extra state updates
+
+- **Intent:** Show activity and determinate progress for one task or many.
+- **Expected Outcome:** Provide spinner presets, progress bars, per-task outcomes and an aggregate view. Define elapsed time and ETA for known totals, preserve unknown totals and settle animations at the final value. Stop scheduled redraws when idle.
+- **Validation:** `blood test -k progress_clock` steps a fixed clock through start, retarget, interruption and completion. Check the reference 250 ms easing, repeated draws at one instant, unknown totals, zero work and the final idle frame.
+- **Dependencies:** QUAL-001
+- **Status:** Ready
