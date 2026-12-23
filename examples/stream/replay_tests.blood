@@ -1,0 +1,81 @@
+namespace stream
+
+test "streaming_replay STREAM-FRAME@1 full styled feed matches fresh reconstruction through movement and resize" {
+    let cached = replay(false)
+    assert cached.len() == 6
+    let fresh = replay(true)
+    let repeat = replay(false)
+    assert fresh.len() == 6 && repeat.len() == 6
+    for i: u64 in 0..cached.len() {
+        let frame = cached[i].frame
+        assert frame == fresh[i].frame && frame == repeat[i].frame
+        let narrow = i == 4
+        assert frame.cols == if narrow { 36 } else { 60 }
+        assert frame.rows == if narrow { 8 } else { 9 }
+        assert frame.focus == "log" && !frame.cursor_visible
+        assert frame.cursor_col == 0 && frame.cursor_row == 0
+        assert frame.row(0) == "[■] eddacraft > Kestrel"
+        let gap = if narrow { "     " } else { "                             " }
+        assert frame.row(frame.rows - 1) == "Ship's log${gap}[■] e d d a c r a f t"
+        let panel = if i < 3 { 46u64 } else { 0u64 }
+        let lines: Vec<str> = ["+------------+", "| WIND  8 kn |", "+------------+"]
+        for y: u64 in 0..3 {
+            let space = if i < 3 { 45u64 } else { 14u64 }
+            assert frame.cells[(y + 1) * frame.cols + space].text == " "
+            for x: u64 in 0..14 {
+                let cell = frame.cells[(y + 1) * frame.cols + panel + x]
+                assert cell.text == lines[y][x..(x + 1)]
+                assert cell.style.bg == eddatui.Theme {}.info
+            }
+        }
+        let start = if i < 3 { 0u64 } else { 15u64 }
+        assert frame.cells[frame.cols + start].style.fg == eddatui.Theme {}.fg
+        if narrow {
+            assert frame.row(1) == "+------------+ 06:00  Leaving the"
+            assert frame.row(2) == "| WIND  8 kn | harbour under a clear"
+            assert frame.row(3) == "+------------+ sky."
+            assert frame.row(4) == "06:15  A pod of dolphins off the"
+            assert frame.row(5) == "bow!"
+        } else {
+            let departure = "06:00  Leaving the harbour under a clear sky."
+            let sighting = "06:15  A pod of dolphins off the bow!"
+            if i < 3 {
+                assert frame.row(1) == "${departure} +------------+"
+                let lead = if i == 2 { sighting } else { "                                     " }
+                assert frame.row(2) == "${lead}         | WIND  8 kn |"
+                assert frame.row(3) == "                                              +------------+"
+            } else {
+                assert frame.row(1) == "+------------+ ${departure}"
+                assert frame.row(2) == "| WIND  8 kn | ${sighting}"
+                assert frame.row(3) == "+------------+"
+            }
+            if i >= 2 { assert frame.cells[frame.cols * 2 + start].style.fg == eddatui.Theme {}.success }
+        }
+        let first_blank = if narrow { 6u64 } else { 4u64 }
+        for row: u64 in first_blank..(frame.rows - 1) { assert frame.row(row) == "" }
+    }
+}
+
+test "streaming_replay STREAM-WORK@1 per-frame width queries and layout passes reuse measured prefixes" {
+    let cached = replay(false)
+    let fresh = replay(true)
+    let repeat = replay(false)
+    // Each ASCII cell except the hard break costs one width query.
+    let measured: Vec<u64> = [45, 0, 37, 0, 0, 0]
+    let passes: Vec<u64> = [1, 0, 1, 1, 1, 1]
+    for i: u64 in 0..6 {
+        assert cached[i].measurements == measured[i]
+        assert cached[i].passes == passes[i]
+        assert repeat[i].measurements == measured[i] && repeat[i].passes == passes[i]
+        assert fresh[i].measurements == if i < 2 { 45u64 } else { 82u64 }
+        assert fresh[i].passes == 1
+    }
+}
+
+test "streaming_replay STREAM-COST@1 cached and fresh draws produce complete paired timing samples" {
+    let cached = replay(false)
+    let fresh = replay(true)
+    for i: u64 in 0..6 {
+        assert cached[i].elapsed_ns > 0 && fresh[i].elapsed_ns > 0
+    }
+}

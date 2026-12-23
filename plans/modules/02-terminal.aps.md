@@ -54,7 +54,10 @@ Lifecycle, key routing, pointer input, background work, platform qualification, 
 - **Expected Outcome:** Support help, version, theme, config path, plain mode and first-level command handoff. Accept pre-parsed options. Keep diagnostics separate from machine-readable stdout.
 - **Validation:** `blood test -k runner_contract` covers argument forwarding, unknown options, exit codes and piped streams. Help, version and plain mode never enter the alternate screen.
 - **Dependencies:** BASE-004, TERM-002
-- **Status:** Ready
+- Verification mapping: plans/verification/TERM-004.md
+- **Files:** `pkg/eddatui/runner*.blood`, `examples/runner_probe/`, `tests/runner_probe.py`, [runner guide](../../docs/runner.md)
+- **Evidence:** Nine tests include 18 child invocations for help, version, plain output, exact argument handoff and separate streams, including handler exit 37 and failure. Interactive entry is simulated.
+- **Status:** In Progress
 
 ### TERM-005: Encode and negotiate OSC 7501 program status
 
@@ -65,4 +68,5 @@ Lifecycle, key routing, pointer input, background work, platform qualification, 
 - Verification mapping: plans/verification/TERM-005.md
 - **Files:** `pkg/eddatui/osc*.blood`, `pkg/eddatui/program_status*.blood`, [status guide](../../docs/program-status.md)
 - **Evidence:** Sixteen tests cover token and text boundaries, 511-byte frames, 1,024-byte replies, fragmented and unrelated input, timeout, redirection and final clear. No terminal or emulator support is inferred.
-- **Status:** In Progress
+- **Integration:** [PR #9](https://github.com/eddacraft/eddacraft-tui-blood/pull/9) at `aaea84d`.
+- **Status:** Complete

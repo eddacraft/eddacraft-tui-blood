@@ -1,0 +1,8 @@
+Package {
+    name: "runner_probe"
+    entry: "runner_probe.main"
+    caps: [.Env, .Stdio]
+    deps: [
+        Dep { name: "eddatui", caps: [.Env], allow_ffi: true }
+    ]
+}

@@ -46,4 +46,7 @@ Incremental measurement, line layout, exclusion zones, caching and a reproducibl
 - **Expected Outcome:** A self-contained example replays a synthetic feed alongside a moving panel. Provide a headless replay with fixed time, chunk schedule, dimensions and resize events. Report measurement counts, layout passes, memory and frame-time distribution for cold, warm and append frames.
 - **Validation:** `blood test -k streaming_replay` compares cached frames with fresh layout on the same trace. Reproduce the benchmark from documented commands and report toolchain, hardware and workload. Only compare implementations on matched inputs.
 - **Dependencies:** TEXT-002, BASE-004, TERM-002
-- **Status:** Ready
+- Verification mapping: plans/verification/TEXT-003.md
+- **Files:** `examples/stream/`, `tests/observe_stream.py`, [streaming results](../../docs/stream.md)
+- **Evidence:** Three replay tests and 180 matched frame pairs, 30 samples per mode and frame class. Unchanged draws required zero measurements or layout passes. Appending took 37 width queries versus 82 fresh. The observer reports combined process peak RSS.
+- **Status:** In Progress

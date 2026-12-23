@@ -49,7 +49,8 @@ The public [JSON fixtures](https://github.com/eddacraft/eddacraft-tui/tree/694ef
 - Verification mapping: plans/verification/SPEC-003.md
 - **Files:** `pkg/eddatui/spec_{registry,component,walk}.blood`, `examples/weather/`, [component guide](../../docs/components.md)
 - **Evidence:** Six application tests cover registration, collisions, unknown types, changing and missing readings, safe callbacks and resize. The frozen 32 × 7 display shows both readings. Four initial built-ins share the bounded walker. The complete set remains with SPEC-004.
-- **Status:** In Progress
+- **Integration:** [PR #9](https://github.com/eddacraft/eddacraft-tui-blood/pull/9) at `aaea84d`.
+- **Status:** Complete
 
 ### SPEC-004: Render the base catalogue at each breakpoint
 

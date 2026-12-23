@@ -1,0 +1,36 @@
+namespace runner_probe
+
+priv fn run(options: eddatui.RunnerOptions) -> eddatui.RunnerResult {
+    // This probe exercises pipes only. A real interactive tool can open its session here.
+    if options.mode == .Tui { return .Error { error: .Consumer { message: "expected plain mode" } } }
+    if options.command == .Some("fail") {
+        return .Error { error: .Consumer { message: "cannot run" } }
+    }
+    if options.command == .Some("doctor") {
+        let theme = options.theme ?? ""
+        let path = options.config_path ?? ""
+        let args = std.text.join(options.command_args, "|")
+        return .Exit { code: 37, stdout: "$theme|$path|$args\n" }
+    }
+    .Exit { code: 0, stdout: "ok\n" }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
+    let runner = eddatui.Runner {
+        name: "tool", version: "1.2.3",
+        commands: [
+            eddatui.CommandSpec { name: "run", about: "Run the tool" },
+            eddatui.CommandSpec { name: "doctor", about: "Check setup" },
+            eddatui.CommandSpec { name: "fail", about: "Report failure" },
+        ],
+    }
+    if std.sys.Env.var("EDDATUI_RUNNER_EMPTY") == .Some("1") { runner.commands.clear() }
+    let prepared = std.sys.Env.var("EDDATUI_RUNNER_PREPARED") ?? ""
+    if prepared == "" { return runner.launch_cli(run) }
+    let options = eddatui.RunnerOptions {
+        command: .Some(prepared), theme: .Some("ember"), config_path: .Some("./my cfg/🌐.toml"),
+        command_args: ["--help", "--", "--unknown", "", "two words"],
+    }
+    let result = runner.launch_with(move options, std.sys.Stdio.is_tty(1), run)
+    result.write()
+}
