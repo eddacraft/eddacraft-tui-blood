@@ -2,14 +2,9 @@
 
 ## Overview
 
-Build a native Blood library for themed terminal applications. The first example
-will render a status screen without opening a terminal. It will also give us a
-repeatable way to compare layout, colour, cursor movement and input as the
-library grows.
-
-Start with [BASE-001](modules/01-foundation.aps.md#base-001-build-a-library-and-a-separate-example-consumer).
-The first headless example is in [examples/label](../examples/label). Each validation command describes a test the
-corresponding change must supply.
+The [headless example](../examples/label) renders a label through the public
+Blood API. The next foundation steps add replayable frame comparisons,
+contribution checks and a themed status screen.
 
 ## Problem & Success Criteria
 
