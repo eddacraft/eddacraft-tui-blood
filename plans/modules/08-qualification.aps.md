@@ -37,7 +37,8 @@ Prototype review, target qualification and an independently installable experime
 - Verification mapping: plans/verification/QUAL-002.md
 - **Files:** examples/qualify, workspace.blood, tests/qualify.py, docs/{qualification,console}.md
 - **Evidence:** Compare the [six targets and three matched traces](../../docs/qualification.md). On native Linux x86-64 in WezTerm a key, quiet wake, resize, normal exit and SIGINT passed. Five other target combinations and physical consoles remain untested.
-- **Status:** In Progress
+- **Integration:** [PR #17](https://github.com/eddacraft/eddacraft-tui-blood/pull/17) at `d694e40`.
+- **Status:** Complete
 
 ### QUAL-003: Rehearse installation from a pinned revision
 
@@ -45,4 +46,7 @@ Prototype review, target qualification and an independently installable experime
 - **Expected Outcome:** Publishable documentation covers installation, capability grants, minimal usage, feature availability, intentional differences and platform limits. Check licence and attribution for reused material. Optional graph and media work can remain deferred if clearly labelled.
 - **Validation:** `blood check && blood test` from a clean clone. Build an independent sample against the candidate Git revision using only the documented instructions. Check the public matrix against the sample and test evidence. Do not create a tag or release as part of this item.
 - **Dependencies:** QUAL-002, SPEC-004, KIT-002, TERM-004, TERM-005
-- **Status:** Ready
+- Verification mapping: plans/verification/QUAL-003.md
+- **Files:** README.md, docs/{installation,attribution,session,spec}.md, docs/licences/eddacraft-tui.txt, tests/installation.py
+- **Evidence:** Run the [clean clone and independent application check](../../docs/installation.md#repeat-the-installation-check) against `d694e40`. Compare the pinned source, lock and notices. See the [reuse inventory](../../docs/attribution.md) for the Rust licence differences. No publication or legal sign-off.
+- **Status:** In Progress

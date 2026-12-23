@@ -1,19 +1,32 @@
 # eddacraft-tui-blood
 
-An experimental native Blood terminal component library. Render a headless
-status screen, replay timed input and render JSON dashboards without a
-terminal. Use an explicit full-screen session for interactive Linux applications.
-The [feasibility review](docs/feasibility.md) records what the examples
-demonstrate. Check the [target matrix and measurements](docs/qualification.md)
-and [Linux console observations](docs/console.md) before using an interactive
-session. See the [roadmap](plans/index.aps.md) for remaining gaps.
+Build terminal screens in Blood with styled text, forms, live logs,
+JSON dashboards and selectable graphs. You can render a screen into
+memory for tests or own a full-screen terminal session. This is an
+experimental port of [eddacraft-tui 0.6.0](https://github.com/eddacraft/eddacraft-tui/tree/694ef32d9cdef586d4d8a3bcb242318320c90c07).
+
+- **Using the library in your own application?** [Install a pinned
+  checkout](docs/installation.md) and print one row from your first frame.
+- **Exploring this repository?** Run the examples below or
+  [open the interactive graph](docs/graph.md). Press `q` to exit.
+- **Choosing a target?** [Linux x86-64](docs/qualification.md) has
+  native build and test results. Interactive checks used [WezTerm on
+  a virtual display](docs/console.md). Linux arm64, macOS and Windows
+  have no native results. The pinned Windows path selects plain output.
 
 ## Run the example
 
 Use [Blood 0.0.19](https://github.com/anomalyco/blood/releases/tag/v0.0.19),
-Clang 16+ and Git. The package fetch retrieves the public dependencies pinned in
-`package.lock`. On Linux x86-64, start in the repository root with an empty
-tool directory outside the checkout.
+Clang 16+ and Git with SHA-256 repository support. For the Linux x86-64
+installer below, use glibc 2.39+ and an Intel Haswell or AMD Zen CPU or
+newer. Blood alone requires glibc 2.27+, but the bundled APS binary
+requests glibc 2.39 symbols. The installer uses Bash, curl, tar, gzip,
+sha256sum and standard file tools.
+
+Start in the repository root. Keep the tool directory outside the
+checkout. If Clang has a version suffix, set `BLOOD_CC` to its absolute
+path before building. Package fetch uses the public dependencies in
+[`package.lock`](package.lock).
 
 ```sh
 tools=$(mktemp -d)
@@ -40,8 +53,7 @@ renders a branded 80 × 8 screen and prints its text. The first four rows read
 
 Both applications exit with code 0. The extraction skips the precompiled
 standard library archive to avoid a thread-local storage linker error seen
-with Clang 20.1.8. Keep the rest of the distribution together. If your Clang
-binary has a version suffix, set `BLOOD_CC` to its absolute path.
+with Clang 20.1.8. Keep the rest of the distribution together.
 
 ## Package boundary
 
@@ -51,17 +63,37 @@ binary has a version suffix, set `BLOOD_CC` to its absolute path.
 headless driver. Call `frame.row(index)` with a zero-based row index to read
 the text without trailing spaces.
 
-Both examples use `.Stdio` for stdout. Each dependency on `eddatui` grants
-`.Env` and `allow_ffi: true`. The [library manifest](pkg/eddatui/package.blood)
-grants both directly to `tui` and `terminal` for the toolkit's host bindings.
-The label path uses synthetic terminal capabilities and never opens a
-terminal or enters raw mode.
+The label example uses synthetic terminal capabilities and never
+opens a terminal. The manifests still grant access to the toolkit’s
+host bindings. Copy the grants for the code you use.
 
-The library also uses `ui.tokens` without capabilities for text width.
-The library uses Mermaid for graph geometry. Tests use `.Fs` for
-fixtures and `.Process` to run Python observers. The optional Linux
-qualification example reads its own peak memory from `/proc/self/status`
-using `.Fs` and samples CPU time via a private clock binding.
+| Scope | Grants and dependencies |
+| --- | --- |
+| [Label application](examples/label/package.blood) | `.Stdio` for output and `.Env` for the dependency. Grant `.Env` and `allow_ffi: true` to `eddatui`. |
+| [Library](pkg/eddatui/package.blood) | `tui` and `terminal` receive `.Env` and FFI permission. `ui.tokens` measures text and `mermaid` lays out graphs without extra grants. |
+| [Painting a grid](examples/widgets/package.blood) | Declare `terminal` directly with `.Env` and `allow_ffi: true` when using its types. |
+| [Interactive session](docs/session.md#capabilities) | Provide the host, libc and cleanup services. The [worker example](examples/event_probe/package.blood) adds `.Scheduler` and Linux `gettid`. |
+| Tests and measurement | Library tests add `.Fs` and `.Process` for fixtures and Python observers. The [Linux benchmark](examples/qualify/package.blood) reads `/proc/self/status` with `.Fs` and samples CPU time via `clock_gettime`. |
+
+## Moving from Rust
+
+- The Blood workspace resolves all four direct library dependencies.
+  There are no Cargo feature switches. Applications opt into terminal
+  entry, the CLI runner and graphics at the call site.
+- Keep one active [session](docs/session.md). Where Rust can
+  [share nested guards](https://github.com/eddacraft/eddacraft-tui/blob/694ef32d9cdef586d4d8a3bcb242318320c90c07/src/lifecycle.rs#L53-L61),
+  Blood rejects nested entry with `EBUSY`. Pass the host to nested
+  screens and close it once at the owning boundary.
+- [Renderer registration](docs/components.md#register-and-validate)
+  returns false on duplicate names and preserves the original renderer.
+  The [catalogue](docs/catalogue.md) includes a placeholder for HeatMap.
+- [Graph pages](docs/history.md) accept up to 12 nodes before folding
+  or elision. [Image transport](docs/transport.md) has been observed
+  only on direct WezTerm. Start with text or half blocks elsewhere.
+
+See the [feature matrix](plans/index.aps.md#feature-parity-matrix) for
+tested behaviour and remaining gaps, and the [feasibility review](docs/feasibility.md)
+for the earlier experiments.
 
 ## Build a screen
 
@@ -166,3 +198,9 @@ pseudo-terminals. The worker shutdown check needs Linux
 `/proc/<pid>/task/<tid>/wchan` to confirm a worker is blocked. Only the
 event probe uses the Linux thread ID binding. The public library exposes
 no new FFI symbols.
+
+## Licence and sources
+
+See the [project licence](LICENSE) and [attribution inventory](docs/attribution.md)
+for the Rust fixtures, adapted materials, original licence text and
+Blood distribution notices.

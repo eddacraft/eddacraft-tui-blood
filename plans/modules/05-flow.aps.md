@@ -2,7 +2,7 @@
 
 | ID | Priority | Status |
 | --- | --- | --- |
-| FLOW | high | Ready |
+| FLOW | high | Complete |
 
 **Last reviewed:** 2026-12-23
 
@@ -51,4 +51,5 @@ Layout feasibility, cell rasterisation, hit testing, viewport state and large gr
 - Verification mapping: plans/verification/FLOW-003.md
 - **Files:** pkg/eddatui/graph*.blood, examples/graph/history_tests.blood, docs/{graph,history}.md
 - **Evidence:** Run graph_history from a separate consumer package. Compare complete styled frames after two returns, check camera retention across a resize, and verify that removal skips hidden targets. Exercise group and elision expansion, spotlight and the change list.
-- **Status:** In Progress
+- **Integration:** [PR #17](https://github.com/eddacraft/eddacraft-tui-blood/pull/17) at `d694e40`.
+- **Status:** Complete
