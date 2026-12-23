@@ -5,7 +5,7 @@ their documented behaviour, including one clipped graph label. For
 [QUAL-001](../plans/modules/08-qualification.aps.md), the decision is to
 keep the shell, cached text layout, application renderers and Linux session
 owner, and to try Mermaid with bounded wrapping and a camera in FLOW-002.
-Interactive graph parity remains **Missing**.
+See [the later graph implementation](graph.md) for interaction coverage.
 
 These runs used Ubuntu 25.10, Linux 6.17.0-41-generic, an AMD Ryzen 7 5800X,
 Blood 0.0.19, Clang 20.1.8, Python 3.13.7 and APS 0.9.0. The examples use
@@ -136,8 +136,8 @@ the cut cell blank on either side and keeps adjacent text intact.
 Test selection, hit coordinates, resize, fit and zoom in FLOW-002 before
 adding history in FLOW-003. These fixed translations provide no evidence
 of live navigation. The [roadmap](../plans/index.aps.md) has a viable next step
-for each reviewed feature. MEDIA-003 remains separate
-and depends on the outstanding image transport probe.
+for each reviewed feature. The later [image probe](image-probe.md) informed the separate
+[transport experiment](image-display.md).
 
 ## Reproduce the review
 

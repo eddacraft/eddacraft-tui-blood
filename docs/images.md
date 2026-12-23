@@ -1,9 +1,9 @@
 # Images in a terminal grid
 
 Use `render_image` to draw a small RGB image with ordinary terminal cells.
-This is the only image route in the Blood library. The independent
-[Linux display results](image-probe.md) describe what happened when a probe
-sent graphics bytes directly to a terminal.
+This is the default image route. For one optional image on a verified
+direct WezTerm connection, see the [graphics session](transport.md)
+and the [Linux display results](image-display.md).
 
 ## Draw a checkerboard
 
@@ -43,11 +43,11 @@ The caller supplies the destination and [colour depth](shell.md).
 Run `blood test -k image_fallback` to check the cells, resize behaviour and
 captured encoder output. The tests use synthetic inputs.
 
-## Outbound graphics assessment
+## What the pinned dependencies provide
 
 Blood 0.0.19 pins [terminal, tui and ansi](../package.lock) at
-`2d107f137191b2c89b36998034017627a48fbf34`. Inspection found **no
-outbound image transport** for any of the three protocols. The
+`2d107f137191b2c89b36998034017627a48fbf34`. Those dependencies supply no
+outbound image transport for the three protocols below. The
 [capabilities and probe](https://github.com/anomalyco/blood/blob/2d107f137191b2c89b36998034017627a48fbf34/pkg/terminal/color_caps.blood#L153-L202)
 carry terminal identity, colour and multiplexer facts. The
 [grid encoder](https://github.com/anomalyco/blood/blob/2d107f137191b2c89b36998034017627a48fbf34/pkg/terminal/encode.blood#L1082)
@@ -65,13 +65,8 @@ For each protocol the same gaps apply through a multiplexer.
 [Generic passthrough](https://github.com/anomalyco/blood/blob/2d107f137191b2c89b36998034017627a48fbf34/pkg/terminal/encode.blood#L245-L285)
 wraps bytes for tmux, chunks them for GNU screen and passes them unchanged
 for Zellij or direct output. It cannot confirm forwarding, associate a reply
-with the outer terminal or clean up a placement on exit. All three transports
-are unsupported in the library. Their end-to-end Blood behaviour remains
-untested, as do terminal and multiplexer combinations outside the display
-report.
-
-For a future transport, consider direct Kitty graphics only, with explicit
-opt-in, no multiplexer and an affirmative reply for the exact query ID.
-Keep the size limits above and require display, cover, repaint, resize,
-removal and exit checks through the integrated Blood route before enabling
-it. Keep the fallback for every other case.
+with the outer terminal or clean up a placement on exit. The
+[independent Python probes](image-probe.md) compare direct connections
+with tmux. The Blood library adds its own opt-in Kitty encoder for a
+direct connection. Sixel, iTerm2 and multiplexed image delivery remain
+unsupported. Keep the cell fallback for those paths.

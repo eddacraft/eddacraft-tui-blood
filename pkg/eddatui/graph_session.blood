@@ -1,0 +1,24 @@
+namespace eddatui
+
+@derive(Copy, Eq)
+pub enum GraphExit {
+    Plain,
+    Failed { code: i32 },
+    Closed { ok: bool, code: i32 },
+}
+
+/// Run the caller's graph loop once with a borrowed mouse-enabled host.
+/// A false result still closes the host. Plain and refused entries never dispatch.
+pub fn graph_session<S>(mut state: S, run: (mut S, mut terminal.Host) -> bool) -> GraphExit
+    needs { std.sys.Env, terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {
+    let session = open_session(true)
+    match move session {
+        .Active { host } => {
+            let ok = run(mut state, mut host)
+            let code = terminal.Host.close(move host)
+            .Closed { ok, code }
+        },
+        .Plain => .Plain,
+        .Failed { code } => .Failed { code },
+    }
+}

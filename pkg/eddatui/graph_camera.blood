@@ -1,0 +1,86 @@
+namespace eddatui
+
+/// Scale followed by translation in screen cells, relative to the pane.
+@derive(Copy, Eq)
+pub struct GraphCamera {
+    pub scale: f32 = 1.0,
+    pub x: i64 = 0,
+    pub y: i64 = 0,
+}
+
+pub fn Graph.camera(graph: Graph) -> GraphCamera { graph.camera }
+
+pub fn Graph.selected(graph: Graph) -> Option<str> {
+    if graph.selected_node is .Some(i) { return .Some(graph.scene.nodes[i].key.clone()) }
+    .None
+}
+
+/// Translate the drawing. Positive deltas move it right and down.
+pub fn Graph.pan(mut graph: Graph, dx: i32, dy: i32) {
+    graph.auto_fit = false
+    graph.camera.x = std.num.clamp<i64>(graph.camera.x + dx.to_i64(), -1000000, 1000000)
+    graph.camera.y = std.num.clamp<i64>(graph.camera.y + dy.to_i64(), -1000000, 1000000)
+}
+
+/// Double or halve scale about the translated graph origin.
+pub fn Graph.zoom(mut graph: Graph, closer: bool) {
+    graph.auto_fit = false
+    let factor = if closer { 2.0 } else { 0.5 }
+    graph.camera.scale = std.f32.max(0.125, std.f32.min(2.0, graph.camera.scale * factor))
+}
+
+/// Fit on the next non-empty draw and on future resizes until manual navigation.
+pub fn Graph.fit(mut graph: Graph) { graph.auto_fit = true }
+
+/// Select and centre a node at 1:1, even before the first visible draw.
+pub fn Graph.zoom_to_read(mut graph: Graph, key: str, area: ui.tokens.Area) -> bool {
+    for node in graph.scene.nodes {
+        if node.key != key { continue }
+        let r = graph_rect(graph, node)
+        graph.selected_node = .Some(node.id.index())
+        graph.auto_fit = false
+        graph.camera = GraphCamera {
+            x: area.w.to_i64() / 2 - graph_round((r.x + r.w * 0.5) / 8.0),
+            y: area.h.to_i64() / 2 - graph_round((r.y + r.h * 0.5) / 16.0),
+        }
+        return true
+    }
+    false
+}
+
+// Ignore trailing scene padding. A bottom outline at y=23 fits a 24-row pane.
+priv fn graph_fit(graph: Graph, pane: ui.tokens.Area) -> GraphCamera {
+    let left = 0.0f32
+    let top = 0.0f32
+    let right = 0.0f32
+    let bottom = 0.0f32
+    for node in graph.scene.nodes {
+        let r = graph_rect(graph, node)
+        left = std.f32.min(left, r.x)
+        top = std.f32.min(top, r.y)
+        right = std.f32.max(right, r.right())
+        bottom = std.f32.max(bottom, r.bottom())
+    }
+    for group in graph.scene.subgraphs {
+        right = std.f32.max(right, group.rect.right())
+        bottom = std.f32.max(bottom, group.rect.bottom())
+    }
+    for edge in graph.scene.edges {
+        for i: u64 in 1..edge.waypoints.len() {
+            if i + 1 == edge.waypoints.len() { break }
+            let p = edge.waypoints[i]
+            right = std.f32.max(right, p.x)
+            bottom = std.f32.max(bottom, p.y)
+        }
+    }
+    let scale = 1.0f32
+    loop {
+        let x = -graph_round(left * scale / 8.0)
+        let y = -graph_round(top * scale / 16.0)
+        if scale <= 0.125 || (x + graph_round(right * scale / 8.0) < pane.w.to_i64() &&
+            y + graph_round(bottom * scale / 16.0) < pane.h.to_i64()) {
+            return GraphCamera { scale, x, y }
+        }
+        scale *= 0.5
+    }
+}

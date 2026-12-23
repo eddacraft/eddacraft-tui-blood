@@ -9,7 +9,7 @@ that replacing its layered layout would help.
 
 [FLOW-001](../plans/verification/FLOW-001.md) is a headless experiment.
 Interactive parity with the [Rust flow viewer](https://github.com/eddacraft/eddacraft-tui/tree/694ef32d9cdef586d4d8a3bcb242318320c90c07/src/flow)
-remains **Missing**. The [QUAL-001 review](feasibility.md#reuse-mermaid-with-a-bounded-canvas-in-flow-002)
+is assessed separately in the [graph guide](graph.md). The [QUAL-001 review](feasibility.md#reuse-mermaid-with-a-bounded-canvas-in-flow-002)
 extends these six cases with branching and nested graphs, translated
 crops and a recommendation for FLOW-002. QUAL-002 owns platform measurements.
 

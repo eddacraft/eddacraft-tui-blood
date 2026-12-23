@@ -59,14 +59,14 @@ the underlying toolkit already provides a primitive.
 | Streaming text, cached layout and exclusions | TEXT-001, TEXT-002, TEXT-003 | [Partial](../pkg/eddatui/prepared_tests.blood). Styled chunks and [cached exclusion layout](../pkg/eddatui/layout_tests.blood) tested. [Streaming replay](../docs/stream.md) compares six frame classes. General Rust layout equivalence unverified. |
 | JSON graph validation, binding and sanitisation | SPEC-001, SPEC-002 | [Partial](../pkg/eddatui/spec_tests.blood). Three templates validated. [Binding tests](../pkg/eddatui/spec_walk_tests.blood) cover sanitisation and traversal limits. See the [catalogue](../docs/catalogue.md) for layout coverage. |
 | Custom components, responsive catalogue and charts | SPEC-003, SPEC-004 | [Partial](../examples/weather/weather_tests.blood). External renderer and [responsive components and charts](../docs/catalogue.md). HeatMap is a placeholder. Exact Rust styling unverified. |
-| Graph layout, selection, viewport and graph changes | FLOW-001, FLOW-002, FLOW-003 | Missing. [Geometry](../docs/flow.md) and [wrapped label](../docs/feasibility.md) probes only. |
+| Graph layout, selection, viewport and graph changes | FLOW-001, FLOW-002, FLOW-003 | [Partial](../docs/graph.md). Cell layout, fit, zoom, pan, selection and dragging. History and rebuilds remain open. |
 | Forms, wrappers, modals and overlays | KIT-001 | [Partial](../docs/forms.md). Focus, modal and palette traces on the headless grid. Live input unverified. |
 | Multiline editor and protected context | KIT-002 | [Partial](../docs/editor.md). Protected edits, line endings and save outcomes. Live editing unverified. |
 | Data tables, trees and searchable logs | KIT-003 | [Partial](../docs/navigation.md). Stable selections, search and bounded painting on 10,000 rows. Live scrolling unverified. |
 | Toasts and stacked notifications | KIT-004 | [Partial](../docs/toasts.md). Wrapped, clipped notifications with overlay ordering. Live display unverified. |
 | Spinners, animations and parallel progress | KIT-005 | [Partial](../docs/progress.md). Fixed-clock tests for progress and animation. Live timing unverified. |
 | Large text banners | MEDIA-001 | [Partial](../docs/banner.md). Two block sizes and plain fallback. Limited glyph repertoire. |
-| Image fallback and terminal graphics | MEDIA-002, MEDIA-003 | [Partial](../docs/images.md). Text and half blocks. [Display probes](../docs/image-probe.md) use independent encoders. Blood graphics transport remains open. |
+| Image fallback and terminal graphics | MEDIA-002, MEDIA-003 | [Partial](../docs/images.md). Text and half blocks. [Opt-in Kitty graphics](../docs/image-display.md) on direct WezTerm only. No Sixel, iTerm2 or multiplexer transport. |
 
 Update the row with the implementation. Link a test or reproducible example
 for **Equivalent** or **Partial**, and name any remaining gap. Explain

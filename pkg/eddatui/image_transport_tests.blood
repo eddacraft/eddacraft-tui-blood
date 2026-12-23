@@ -1,0 +1,346 @@
+namespace eddatui
+
+priv const TEST_QUERY: str = "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\"
+priv const TEST_REPLY: str = "\x1b_Gi=31;OK\x1b\\"
+
+priv fn direct_image() -> ImageSession {
+    image_session(ImageOptions { enabled: true, tty: true, kind: .WezTerm, mux: .None }, 100)
+}
+
+test "image_transport IMAGE-SELECT@1 issue one query only for explicit direct local WezTerm" {
+    let opts = ImageOptions { tty: true, kind: .WezTerm, mux: .None }
+    let off = image_session(opts, 100)
+    assert off.query() == ""
+    opts.enabled = true
+    opts.tty = false
+    let pipe = image_session(opts, 100)
+    assert pipe.query() == ""
+    opts.tty = true
+    for mux in [terminal.Mux.Tmux, .Screen, .Zellij] {
+        opts.mux = mux
+        let wrapped = image_session(opts, 100)
+        assert wrapped.query() == ""
+    }
+    opts.mux = .None
+    for kind in [terminal.Kind.Unknown, .ITerm2, .Kitty] {
+        opts.kind = kind
+        let other = image_session(opts, 100)
+        assert other.query() == ""
+    }
+    opts.kind = .WezTerm
+    opts.remote = true
+    let remote = image_session(opts, 100)
+    assert remote.query() == ""
+    let direct = direct_image()
+    assert direct.query() == TEST_QUERY
+    assert direct.query() == ""
+}
+
+priv fn negotiated_image() -> ImageSession {
+    let session = direct_image()
+    let keys = std.bytes.Bytes.new()
+    assert session.query() == TEST_QUERY
+    assert session.delivered(true)
+    assert session.receive(10, TEST_REPLY, mut keys)
+    assert keys.len() == 0
+    session
+}
+
+test "image_transport IMAGE-SELECT@1 consume only the matching complete reply before timeout" {
+    let keys = std.bytes.Bytes.new()
+    let session = direct_image()
+    assert !session.receive(0, TEST_REPLY, mut keys)
+    assert session.query() == TEST_QUERY
+    assert session.delivered(true)
+    assert !session.receive(10, "x\x1b_Gi=3", mut keys)
+    assert session.receive(11, "1;OK\x1b\\y", mut keys)
+    assert session.receive(120, TEST_REPLY, mut keys)
+    assert keys.to_str()? == "${TEST_REPLY}xy$TEST_REPLY"
+    assert session.query() == ""
+    for other in ["\x1b_Gi=31;OK", "\x1b_Gi=32;OK\x1b\\", "\x1b_Gi=31;ERROR\x1b\\",
+                  "\x1b_Gi=31;OK!\x1b\\", "\x1b_Gi=31;OK\x07", ""] {
+        let later = direct_image()
+        let input = std.bytes.Bytes.new()
+        assert later.query() == TEST_QUERY
+        assert later.delivered(true)
+        assert !later.receive(99, other, mut input)
+        assert !later.receive(100, TEST_REPLY, mut input)
+        assert input.to_str()? == "$other$TEST_REPLY"
+        assert later.query() == ""
+    }
+}
+
+priv const RED_WIRE: str = "\x1b7\x1b[3;5H\x1b_Ga=T,f=24,t=d,i=8,s=1,v=1,c=4,r=2,C=1,q=2,m=0;/wAA\x1b\\\x1b8"
+priv const DELETE_WIRE: str = "\x1b_Ga=d,d=I,i=8,q=2;\x1b\\"
+
+test "image_transport IMAGE-WIRE@1 place, hold unchanged and remove exactly the owned ID" {
+    let session = negotiated_image()
+    let grid = sentinel_grid(10, 6)
+    let area = terminal.rect(4, 2, 4, 2)
+    let pixels = [terminal.rgb(255, 0, 0)]
+    let first = session.frame(mut grid, area, 1, 1, pixels, [])
+    assert first.route == .Graphics && first.wire == RED_WIRE
+    assert session.delivered(true)
+    let held = session.frame(mut grid, area, 1, 1, pixels, [])
+    assert held.route == .Graphics && held.wire == ""
+    assert session.query() == ""
+    assert capture(grid, "").row(2) == "##########"
+    let keys = std.bytes.Bytes.new()
+    assert session.close(mut keys).wire == DELETE_WIRE
+    assert session.delivered(true)
+    assert session.close(mut keys).wire == ""
+}
+
+test "image_transport IMAGE-WIRE@1 reconstruct RGB through all sixteen chunks at the pixel limit" {
+    let grid = terminal.new_grid(10, 6)
+    let area = terminal.rect(0, 0, 2, 1)
+    for width in [256u64, 64u64] {
+        let session = negotiated_image()
+        let height = 16384u64 / width
+        let expected = "\x1b7\x1b[1;1H\x1b_Ga=T,f=24,t=d,i=8,s=$width,v=$height,c=2,r=1,C=1,"
+        let pixels = Vec.new<terminal.Color>()
+        for chunk: u64 in 0..16 {
+            if chunk != 0 { expected.push("\x1b_G") }
+            expected.push(if chunk < 15 { "q=2,m=1;" } else { "q=2,m=0;" })
+            for i: u64 in 0..1024 {
+                if (chunk + i) % 2 == 0 {
+                    pixels.push(terminal.rgb(1, 2, 3))
+                    expected.push("AQID")
+                } else {
+                    pixels.push(terminal.rgb(255, 255, 255))
+                    expected.push("////")
+                }
+            }
+            expected.push("\x1b\\")
+        }
+        expected.push("\x1b8")
+        assert session.frame(mut grid, area, width, height, pixels, []).wire == expected
+    }
+}
+
+test "image_transport IMAGE-WIRE@1 remove before moving, resizing or replacing pixels" {
+    let session = negotiated_image()
+    let grid = terminal.new_grid(80, 24)
+    let resized = terminal.new_grid(96, 32)
+    let red = [terminal.rgb(255, 0, 0)]
+    assert session.frame(mut grid, terminal.rect(4, 2, 4, 2), 1, 1, red, []).wire == RED_WIRE
+    assert session.delivered(true)
+    let moved = session.frame(mut resized, terminal.rect(8, 5, 4, 2), 1, 1, red, [])
+    assert moved.wire == "$DELETE_WIRE\x1b7\x1b[6;9H\x1b_Ga=T,f=24,t=d,i=8,s=1,v=1,c=4,r=2,C=1,q=2,m=0;/wAA\x1b\\\x1b8"
+    assert session.delivered(true)
+    let area = terminal.rect(8, 5, 3, 1)
+    let smaller = session.frame(mut resized, area, 1, 1, red, [])
+    assert smaller.wire == "$DELETE_WIRE\x1b7\x1b[6;9H\x1b_Ga=T,f=24,t=d,i=8,s=1,v=1,c=3,r=1,C=1,q=2,m=0;/wAA\x1b\\\x1b8"
+    assert session.delivered(true)
+    let green = session.frame(mut resized, area, 1, 1, [terminal.rgb(0, 255, 0)], [])
+    assert green.wire == "$DELETE_WIRE\x1b7\x1b[6;9H\x1b_Ga=T,f=24,t=d,i=8,s=1,v=1,c=3,r=1,C=1,q=2,m=0;AP8A\x1b\\\x1b8"
+}
+
+test "image_transport IMAGE-WIRE@1 cover or clip uses fallback under overlays and restores on uncover" {
+    let session = negotiated_image()
+    let grid = sentinel_grid(10, 6)
+    let area = terminal.rect(4, 2, 4, 2)
+    let red = [terminal.rgb(255, 0, 0)]
+    let adjacent = terminal.rect(8, 2, 1, 1)
+    let overlay = terminal.rect(7, 3, 2, 1)
+    assert session.frame(mut grid, area, 1, 1, red, [adjacent]).wire == RED_WIRE
+    assert session.delivered(true)
+    let under = session.frame(mut grid, area, 1, 1, red, [adjacent, overlay])
+    assert under.route == .Cells && under.wire == DELETE_WIRE
+    assert session.delivered(true)
+    let _ = terminal.put_str(mut grid, 7, 3, "XX", terminal.style_fg(.Default))
+    assert capture(grid, "").row(2) == "####▀   ##"
+    assert capture(grid, "").row(3) == "####   XX#"
+    let fresh = sentinel_grid(10, 6)
+    assert session.frame(mut fresh, area, 1, 1, red, []).wire == RED_WIRE
+    assert session.delivered(true)
+    terminal.push_clip(mut fresh, terminal.rect(5, 2, 3, 1))
+    let clipped = session.frame(mut fresh, area, 1, 1, red, [])
+    assert clipped.route == .Cells && clipped.wire == DELETE_WIRE
+    assert session.delivered(true)
+    assert capture(fresh, "").row(2) == "#####   ##"
+    terminal.pop_clip(mut fresh)
+    let tiny = sentinel_grid(5, 3)
+    assert session.frame(mut tiny, area, 1, 1, red, []).route == .Cells
+    assert capture(tiny, "").row(2) == "####▀"
+    assert session.frame(mut tiny, terminal.rect(0, 0, 0, 1), 1, 1, red, []).wire == ""
+}
+
+test "image_transport IMAGE-WIRE@1 reject impossible images before indexing and retire stale content" {
+    let grid = sentinel_grid(10, 6)
+    let before = capture(grid, "")
+    let area = terminal.rect(4, 2, 4, 2)
+    let session = negotiated_image()
+    let red = [terminal.rgb(255, 0, 0)]
+    assert session.frame(mut grid, area, 1, 1, red, []).wire == RED_WIRE
+    assert session.delivered(true)
+    let short = session.frame(mut grid, area, 2, 1, red, [])
+    assert short.route == .Invalid && short.wire == DELETE_WIRE
+    assert session.delivered(true)
+    let pixels = checkerboard(128, 128)
+    pixels.push(terminal.rgb(1, 1, 1))
+    assert session.frame(mut grid, area, 145, 113, pixels, []).route == .Invalid
+    for n in [0u64, 257u64, 0xffffffffffffffffu64] {
+        assert session.frame(mut grid, area, n, 2, pixels, []).route == .Invalid
+        assert session.frame(mut grid, area, 2, n, pixels, []).route == .Invalid
+    }
+    assert capture(grid, "") == before
+    assert session.frame(mut grid, area, 1, 1, [terminal.Color.Default], []).route == .Cells
+    assert session.frame(mut grid, area, 1, 1, red, []).wire == RED_WIRE
+}
+
+test "image_transport IMAGE-SELECT@1 preserve redirected and unnegotiated fallback across frames" {
+    let grid = sentinel_grid(10, 3)
+    let pixels = checkerboard(8, 4)
+    let area = terminal.rect(1, 0, 8, 2)
+    let keys = std.bytes.Bytes.new()
+    let pipe = image_session(ImageOptions { tty: false, kind: .WezTerm, mux: .None, enabled: true }, 100)
+    assert pipe.query() == ""
+    assert !pipe.receive(1, TEST_REPLY, mut keys)
+    assert pipe.frame(mut grid, area, 8, 4, pixels, []).wire == ""
+    assert capture(grid, "").row(0) == "#[image] #"
+    let waiting = direct_image()
+    assert waiting.query() == TEST_QUERY
+    assert waiting.delivered(true)
+    assert !waiting.receive(5, "\x1b_Gi=31;ERR\x1b\\", mut keys)
+    assert waiting.frame(mut grid, area, 8, 4, pixels, []).wire == ""
+    assert capture(grid, "").row(0) == "#▀▀▀▀▀▀▀▀#"
+    assert !waiting.receive(100, [], mut keys)
+    assert waiting.frame(mut grid, area, 8, 4, pixels, []).wire == ""
+    assert waiting.query() == ""
+}
+
+priv const CANCEL_WIRE: str = "\x18\x1b\\"
+
+// An uncertain delivery can leave any prefix on the channel, including all bytes.
+priv fn reject(mut session: ImageSession, wire: str, sent: u64) -> str {
+    let forwarded = wire[0..sent].clone()
+    assert !session.delivered(false)
+    forwarded
+}
+
+test "image_transport IMAGE-RECOVER@2 cancel any rejected query prefix before the next cell frame" {
+    for sent: u64 in 0..TEST_QUERY.len() + 1 {
+        let session = direct_image()
+        let keys = std.bytes.Bytes.new()
+        let query = session.query()
+        assert session.close(mut keys).route == .Pending
+        assert reject(mut session, query, sent) == TEST_QUERY[0..sent]
+        assert !session.receive(10, TEST_REPLY, mut keys)
+        assert keys.to_str()? == TEST_REPLY
+        let grid = sentinel_grid(4, 1)
+        let area = terminal.rect(1, 0, 2, 1)
+        let pixels = checkerboard(2, 2)
+        let fallback = session.frame(mut grid, area, 2, 2, pixels, [])
+        assert fallback.route == .Cells && fallback.wire == CANCEL_WIRE
+        assert capture(grid, "").row(0) == "#▀▀#"
+        assert session.delivered(true)
+        assert session.query() == ""
+        assert session.frame(mut grid, area, 2, 2, pixels, []).wire == ""
+        assert session.close(mut keys).wire == ""
+    }
+}
+
+priv const RECOVER_WIRE: str = "\x18\x1b\\\x1b_Ga=d,d=I,i=8,q=2;\x1b\\\x1b[1;1H"
+
+test "image_transport IMAGE-RECOVER@2 interrupt placements and replacements inside and between commands" {
+    let pixels = checkerboard(40, 44)
+    let area = terminal.rect(1, 0, 4, 2)
+    let grid = sentinel_grid(10, 6)
+    let keys = std.bytes.Bytes.new()
+    for replacing in [false, true] {
+        let start = if replacing { DELETE_WIRE.len() } else { 0u64 }
+        let header = "\x1b7\x1b[1;2H\x1b_Ga=T,f=24,t=d,i=8,s=40,v=44,c=4,r=2,C=1,q=2,m=1;"
+        let boundary = start + header.len() + 4096 + 2
+        let size = boundary + "\x1b_Gq=2,m=0;".len() + 736 * 4 + 4
+        for sent in [0u64, 1, 5, start, start + 5, start + 100, boundary - 1, boundary,
+                     boundary + 1, boundary + 100, size - 4, size - 3, size - 1, size] {
+            let session = negotiated_image()
+            if replacing {
+                let placed = session.frame(mut grid, terminal.rect(4, 2, 4, 2), 1, 1, [terminal.rgb(255, 0, 0)], [])
+                assert placed.wire == RED_WIRE
+                assert session.delivered(true)
+            }
+            let frame = session.frame(mut grid, area, 40, 44, pixels, [])
+            assert frame.route == .Graphics
+            assert frame.wire.len() == size
+            assert frame.wire[start..boundary].starts_with(header)
+            assert frame.wire[boundary..].starts_with("\x1b_Gq=2,m=0;")
+            assert reject(mut session, frame.wire, sent).len() == sent
+            let fallback = session.frame(mut grid, area, 40, 44, pixels, [])
+            assert fallback.route == .Cells && fallback.wire == RECOVER_WIRE
+            assert session.frame(mut grid, area, 40, 44, pixels, []).route == .Pending
+            assert session.delivered(true)
+            assert capture(grid, "").row(0) == "#▀▀▀▀#####"
+            assert !session.receive(50, TEST_REPLY, mut keys)
+            let after = session.frame(mut grid, area, 40, 44, pixels, [])
+            assert after.route == .Cells && after.wire == ""
+            assert session.close(mut keys).wire == ""
+        }
+    }
+}
+
+test "image_transport IMAGE-RECOVER@2 failed cleanup stays pending even after repeated channel failure" {
+    let keys = std.bytes.Bytes.new()
+    let session = negotiated_image()
+    let grid = sentinel_grid(10, 6)
+    let area = terminal.rect(4, 2, 4, 2)
+    let red = [terminal.rgb(255, 0, 0)]
+    assert session.frame(mut grid, area, 1, 1, red, []).wire == RED_WIRE
+    assert session.delivered(true)
+    let removal = session.close(mut keys)
+    assert removal.wire == DELETE_WIRE
+    assert reject(mut session, removal.wire, 9) == DELETE_WIRE[0..9]
+    for sent: u64 in 0..RECOVER_WIRE.len() + 1 {
+        let retry = session.close(mut keys)
+        assert retry.wire == RECOVER_WIRE
+        assert session.close(mut keys).route == .Pending
+        assert reject(mut session, retry.wire, sent) == RECOVER_WIRE[0..sent]
+    }
+    assert session.close(mut keys).wire == RECOVER_WIRE
+    assert session.delivered(true)
+    assert session.close(mut keys).wire == ""
+    assert session.close(mut keys).wire == ""
+    assert session.query() == ""
+    let later = session.frame(mut grid, area, 1, 1, red, [])
+    assert later.route == .Cells && later.wire == ""
+    assert capture(grid, "").row(2) == "####▀   ##"
+}
+
+test "image_transport IMAGE-SELECT@1 a negative response for this query cannot be superseded" {
+    let session = direct_image()
+    let keys = std.bytes.Bytes.new()
+    assert session.query() == TEST_QUERY
+    assert session.delivered(true)
+    let rejected = "\x1b_Gi=31;EINVAL\x1b\\"
+    assert !session.receive(5, rejected, mut keys)
+    assert !session.receive(6, TEST_REPLY, mut keys)
+    assert keys.to_str()? == "$rejected$TEST_REPLY"
+    let later = direct_image()
+    let held = std.bytes.Bytes.new()
+    assert later.query() == TEST_QUERY
+    assert later.delivered(true)
+    assert !later.receive(5, "\x1b_Gi=31;", mut held)
+    assert later.close(mut held).wire == ""
+    assert held.to_str()? == "\x1b_Gi=31;"
+    assert !later.receive(6, TEST_REPLY, mut held)
+}
+
+test "image_transport IMAGE-WIRE@1 a screen resize invalidates even an unchanged placement" {
+    let session = negotiated_image()
+    let grid = terminal.new_grid(80, 24)
+    let resized = terminal.new_grid(96, 32)
+    let tiny = sentinel_grid(6, 3)
+    let area = terminal.rect(4, 2, 4, 2)
+    let red = [terminal.rgb(255, 0, 0)]
+    assert session.frame(mut grid, area, 1, 1, red, []).wire == RED_WIRE
+    assert session.delivered(true)
+    let reposition = session.frame(mut resized, area, 1, 1, red, [])
+    assert reposition.wire == "$DELETE_WIRE$RED_WIRE"
+    assert session.delivered(true)
+    let cropped = session.frame(mut tiny, area, 1, 1, red, [])
+    assert cropped.route == .Cells && cropped.wire == DELETE_WIRE
+    assert session.delivered(true)
+    assert capture(tiny, "").row(2) == "####▀"
+    assert session.frame(mut grid, area, 1, 1, red, []).wire == RED_WIRE
+}

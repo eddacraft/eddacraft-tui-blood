@@ -1,6 +1,6 @@
 namespace eddatui
 
-test "terminal_session private PTYs and pipes" {
+test "terminal_session private PTYs and pipes, graph_interaction GRAPH-MOUSE@1" {
     provide { std.sys.SystemProcess } {
         let cmd = std.sys.command("python3")
         std.sys.arg(mut cmd, "tests/terminal_session.py")
@@ -17,5 +17,9 @@ test "terminal_session private PTYs and pipes" {
         assert std.text.contains(result.stdout, "TERM-PLAIN@1 stdin\n")
         assert std.text.contains(result.stdout, "TERM-PLAIN@1 stdout\n")
         assert std.text.contains(result.stdout, "TERM-PLAIN@1 dumb\n")
+        assert std.text.contains(result.stdout, "GRAPH-MOUSE@1 graph_reentry\n")
+        assert std.text.contains(result.stdout, "GRAPH-MOUSE@1 graph_interrupt\n")
+        assert std.text.contains(result.stdout, "GRAPH-MOUSE@1 graph_plain\n")
+        assert std.text.contains(result.stdout, "GRAPH-MOUSE@1 graph_refused\n")
     }
 }

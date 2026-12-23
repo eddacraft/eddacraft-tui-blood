@@ -35,7 +35,10 @@ Layout feasibility, cell rasterisation, hit testing, viewport state and large gr
 - **Validation:** `blood test -k graph_interaction` replays identical keyboard and pointer selections after resize, pan, zoom and node movement. Check first-frame fit, small viewports and mouse release on exit.
 - **Dependencies:** FLOW-001, QUAL-001
 - **Decision:** [QUAL-001](../../docs/feasibility.md) demonstrated bounded wrapping and a translated camera. Keep the clipping regression and both dense fixtures in the graph checks.
-- **Status:** Ready
+- Verification mapping: plans/verification/FLOW-002.md
+- **Files:** pkg/eddatui/graph*.blood, examples/graph, examples/session_probe, tests/{graph_example,terminal_session}.py, docs/graph.md
+- **Evidence:** Run graph_interaction for camera, pointer targets, drag and graph sessions. Compare the [viewer](../../docs/graph.md) with seven saved grids and exercise plain, keyboard and pointer paths on private PTYs.
+- **Status:** In Progress
 
 ### FLOW-003: Restore context across graph changes
 

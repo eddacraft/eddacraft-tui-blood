@@ -29,9 +29,24 @@ priv fn deliberate_trap(mode: str) {
     assert mode != "trap"
 }
 
+priv fn graph_visit(mut calls: u64, mut host: terminal.Host) -> bool
+    needs { terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {
+    calls += 1
+    assert host.write(b"active")
+    wait_for_key(mut host)
+    calls == 1
+}
+
 priv fn exercise(mut host: terminal.Host, mode: str)
     needs { terminal.HostSys, std.os.Libc, std.os.ExitCleanup, std.sys.Env } {
     assert host.write(b"active")
+    if mode == "graph_refused" {
+        wait_for_key(mut host)
+        let calls = 0u64
+        let inner = eddatui.graph_session(mut calls, graph_visit)
+        assert inner == .Failed { code: std.os.EBUSY } && calls == 0
+        assert host.write(b"outer")
+    }
     if mode == "owner" || mode == "mouse" {
         wait_for_key(mut host)
         let inner = eddatui.open_session(mode != "mouse")
@@ -47,6 +62,23 @@ pub fn main() needs { std.sys.Env, std.sys.Stdio }
     let mode = std.sys.Env.var("EDDATUI_CASE") ?? ""
     if mode == "" { return }
     provide { terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {
+        if mode.starts_with("graph_") && mode != "graph_refused" {
+            let calls = 0u64
+            let first = eddatui.graph_session(mut calls, graph_visit)
+            if mode == "graph_plain" {
+                assert first == .Plain && calls == 0
+                std.sys.Stdio.write_out("plain")?
+                return
+            }
+            assert first == .Closed { ok: true, code: 0 } && calls == 1
+            std.sys.Stdio.eprintln("closed")
+            let line = std.bytes.Bytes.new()
+            assert std.sys.Stdio.read_in(mut line)? == 2
+            assert line.view_of()[0] == 'y' && calls == 1
+            let second = eddatui.graph_session(mut calls, graph_visit)
+            assert second == .Closed { ok: false, code: 0 } && calls == 2
+            return
+        }
         if mode == "rollback" {
             let fd = std.num.parse_i32(std.sys.Env.var("EDDATUI_READ_ONLY") ?? "")?
             let rejected = eddatui.open_session_fds(0, fd, false)

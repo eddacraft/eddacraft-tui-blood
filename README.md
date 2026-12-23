@@ -56,7 +56,7 @@ The label path uses synthetic terminal capabilities and never opens a
 terminal or enters raw mode.
 
 The library also uses `ui.tokens` without capabilities for text width.
-The graph probe adds Mermaid as an example dependency. Tests alone use
+The library uses Mermaid for graph geometry. Tests alone use
 `.Fs` for fixtures and `.Process` to run the PTY observer.
 
 ## Build a screen
@@ -78,7 +78,8 @@ The graph probe adds Mermaid as an example dependency. Tests alone use
   `.blood/widgets` for a 96×9 plain transcript.
 - [Draw a banner](docs/banner.md) with aligned block letters or a
   plain heading. [Render RGB pixels](docs/images.md) as half blocks
-  and see the [emulator results](docs/image-probe.md).
+  or [opt into direct graphics](docs/transport.md). See the
+  [Blood display results](docs/image-display.md) for tested limits.
 - [Open a terminal session](docs/session.md), handle plain output and
   restore the caller’s terminal. [Windows uses plain output](docs/windows.md)
   with the pinned toolkit.
@@ -102,7 +103,8 @@ The graph probe adds Mermaid as an example dependency. Tests alone use
 - [Report program status](docs/program-status.md) by negotiating OSC 7501
   with a caller-owned stream. The caller supplies the clock and routes input.
 - [Replay five Mermaid graphs](docs/flow.md) and inspect how conversion to
-  terminal cells affects labels and edges. This is an experimental probe.
+  terminal cells affects labels and edges. [Navigate a graph](docs/graph.md)
+  by keyboard or pointer, pan and zoom.
 
 ## Compare frames
 
@@ -147,6 +149,8 @@ blood test -k progress_clock
 blood test -k catalogue_frames
 blood test -k editor_context
 blood test -k toast_stack
+blood test -k graph_interaction
+blood test -k image_transport
 python3 tests/consumer.py
 ```
 

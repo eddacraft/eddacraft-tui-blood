@@ -1,0 +1,138 @@
+namespace eddatui
+
+// The crop can differ per row when a glyph straddles a pane boundary.
+priv struct GraphView {
+    priv camera: GraphCamera = GraphCamera {},
+    priv pane: ui.tokens.Area = terminal.rect(0, 0, 0, 0),
+    priv crop: ui.tokens.Area = terminal.rect(0, 0, 0, 0),
+    priv boxes: Vec<mermaid.Rect> = [],
+    priv spans: Vec<ui.tokens.Area> = [],
+}
+
+priv fn graph_visible(view: GraphView, x: i64, y: i64, width: i64) -> bool {
+    if x < 0 || y < 0 || !view.crop.contains(x.to_u64(), y.to_u64()) { return false }
+    let row = view.spans[y.to_u64() - view.crop.y.to_u64()]
+    width > 0 && x >= row.x.to_i64() && x + width <= row.right().to_i64()
+}
+
+@derive(Copy)
+priv struct GraphPoint {
+    priv x: i64,
+    priv y: i64,
+}
+
+priv fn graph_round(value: f32) -> i64 { std.f32.floor(value + 0.5).to_i64() }
+
+priv fn project_graph(view: GraphView, x: f32, y: f32) -> GraphPoint {
+    GraphPoint {
+        x: view.pane.x.to_i64() + view.camera.x + graph_round(x * view.camera.scale / 8.0),
+        y: view.pane.y.to_i64() + view.camera.y + graph_round(y * view.camera.scale / 16.0),
+    }
+}
+
+priv fn graph_put(mut grid: terminal.Grid, view: GraphView,
+    x: i64, y: i64, glyph: str, style: terminal.Style,
+) {
+    if !graph_visible(view, x, y, glyph.str_width().to_i64()) { return }
+    terminal.put_grapheme(mut grid, x.to_u64(), y.to_u64(), glyph, style)
+}
+
+priv fn graph_box(mut grid: terminal.Grid, view: GraphView, rect: mermaid.Rect, style: terminal.Style, group: bool) {
+    let a = project_graph(view, rect.x, rect.y)
+    let b = project_graph(view, rect.right(), rect.bottom())
+    for x: i64 in a.x..(b.x + 1) {
+        let cap = if group { "." } else if x == a.x || x == b.x { "+" } else { "-" }
+        graph_put(mut grid, view, x, a.y, cap, style)
+        graph_put(mut grid, view, x, b.y, cap, style)
+    }
+    let side = if group { "." } else { "|" }
+    for y: i64 in (a.y + 1)..b.y {
+        graph_put(mut grid, view, a.x, y, side, style)
+        graph_put(mut grid, view, b.x, y, side, style)
+    }
+}
+
+// Walk each segment one cell at a time on its longer axis.
+priv fn graph_waypoint(graph: Graph, view: GraphView, edge: mermaid.LayoutEdge, i: u64) -> GraphPoint {
+    let p = edge.waypoints[i]
+    let offset = mermaid.Pt {}
+    if i == 0 && edge.from_subgraph.is_none() { offset = graph.offsets[edge.from.index()] }
+    if i + 1 == edge.waypoints.len() && edge.to_subgraph.is_none() { offset = graph.offsets[edge.to.index()] }
+    project_graph(view, p.x + offset.x, p.y + offset.y)
+}
+
+priv fn graph_route(graph: Graph, mut grid: terminal.Grid, view: GraphView, edge: mermaid.LayoutEdge, style: terminal.Style) {
+    if edge.line is .Invisible { return }
+    let points = edge.waypoints
+    for i: u64 in 1..points.len() {
+        let a = graph_waypoint(graph, view, edge, i - 1)
+        let b = graph_waypoint(graph, view, edge, i)
+        let dx = (b.x - a.x).to_f32()
+        let dy = (b.y - a.y).to_f32()
+        let steps = std.f32.max(1.0, std.f32.max(std.f32.abs(dx), std.f32.abs(dy))).to_u64()
+        let shaft = if dx == 0.0 { "|" } else if dy == 0.0 { "-" }
+            else if dx * dy > 0.0 { "\\" } else { "/" }
+        let arrow = if std.f32.abs(dx) > std.f32.abs(dy) {
+            if dx > 0.0 { ">" } else { "<" }
+        } else if dy > 0.0 { "v" } else { "^" }
+        for k: u64 in 0..(steps + 1) {
+            let t = k.to_f32() / steps.to_f32()
+            let head = i + 1 == points.len() && k == steps && edge.head_to is .Normal
+            graph_put(mut grid, view, graph_round(a.x.to_f32() + dx * t),
+                graph_round(a.y.to_f32() + dy * t), if head { arrow } else { shaft }, style)
+        }
+    }
+}
+
+pub fn Graph.draw(mut graph: Graph, mut grid: terminal.Grid, area: ui.tokens.Area, theme: Theme) {
+    let visible = area.intersect(terminal.clip_rect(grid))
+    if graph.auto_fit && !visible.is_empty() { graph.camera = graph_fit(graph, area) }
+    let view = GraphView { camera: graph.camera, pane: area, crop: visible }
+    let style = terminal.style_fg_bg(theme.fg, theme.bg)
+    for y: u64 in visible.y.to_u64()..visible.bottom() {
+        let safe = intact_span(grid, terminal.rect(visible.x.to_u64(), y, visible.w.to_u64(), 1))
+        view.spans.push(safe)
+        terminal.clear_rect(mut grid, safe, style)
+    }
+    if !visible.is_empty() {
+        for node in graph.scene.nodes { view.boxes.push(graph_rect(graph, node)) }
+        graph_paint(graph, mut grid, view, theme, style)
+    }
+    graph.view = move view
+}
+
+priv fn graph_paint(graph: Graph, mut grid: terminal.Grid, view: GraphView, theme: Theme, style: terminal.Style) {
+    let muted = terminal.style_fg_bg(theme.muted, theme.bg)
+    for group in graph.scene.subgraphs { graph_box(mut grid, view, group.rect, muted, true) }
+    let selected = terminal.style_full(theme.accent, theme.bg, terminal.ATTR_BOLD)
+    for node in graph.scene.nodes {
+        let ink = if graph.selected_node == .Some(node.id.index()) { selected } else { style }
+        graph_box(mut grid, view, view.boxes[node.id.index()], ink, false)
+    }
+    for edge in graph.scene.edges { graph_route(graph, mut grid, view, edge, terminal.style_fg_bg(theme.info, theme.bg)) }
+    if view.camera.scale < 1.0 { return }
+    for label in graph.scene.labels {
+        let width = label.text.str_width().to_f32() * 8.0 / view.camera.scale
+        let padding = if label.align is .Left { 0.0 } else { (label.w - width) * 0.5 }
+        let ink = if label.align is .Left { muted } else { style }
+        // Mermaid 0.0.19 numbers groups, then nodes, then edge labels.
+        let group = label.group.to_u64()
+        let base = graph.scene.subgraphs.len()
+        let offset = mermaid.Pt {}
+        if !label.is_edge_label && group >= base && group < base + graph.offsets.len() {
+            let i = group - base
+            if graph.selected_node == .Some(i) { ink = selected }
+            offset = graph.offsets[i]
+        }
+        let p = project_graph(view, label.x + padding + offset.x, label.y + offset.y)
+        let x = p.x
+        let start = 0u64
+        while start < label.text.len {
+            let end = label.text.cluster_at(start).end
+            let cluster = label.text[start..end]
+            graph_put(mut grid, view, x, p.y, cluster, ink)
+            x += cluster.str_width().to_i64()
+            start = end
+        }
+    }
+}

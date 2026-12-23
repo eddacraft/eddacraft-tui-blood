@@ -1,0 +1,203 @@
+namespace eddatui
+
+/// Supply the observed connection facts. Leave enabled off for unknown paths.
+@derive(Copy)
+pub struct ImageOptions {
+    pub enabled: bool = false,
+    pub tty: bool,
+    pub kind: terminal.Kind,
+    pub mux: terminal.Mux,
+    pub remote: bool = false,
+    pub depth: ColourDepth = .TrueColor,
+}
+
+@derive(Copy, Eq)
+priv enum ImagePhase { Cells, Initial, Query, Waiting, Ready }
+
+@derive(Copy, Eq)
+priv enum ImageRecovery { None, Cancel, Remove }
+
+pub struct ImageSession {
+    priv recovery: ImageRecovery = .None,
+    priv phase: ImagePhase,
+    priv deadline: u64,
+    priv depth: ColourDepth,
+    priv matched: u64 = 0,
+    priv current: str = "",
+    priv cols: u64 = 0,
+    priv rows: u64 = 0,
+    priv pending: bool = false,
+}
+
+/// One owner per direct terminal, one absolute monotonic reply deadline.
+pub fn image_session(options: ImageOptions, deadline: u64) -> ImageSession {
+    let depth: ColourDepth = if options.tty { options.depth } else { .Mono }
+    let probe = options.enabled && depth != .Mono && !options.remote &&
+        options.kind == .WezTerm && options.mux == .None && std.os.target() is .Linux
+    ImageSession { phase: if probe { .Initial } else { .Cells }, deadline, depth }
+}
+
+/// Send once and acknowledge before routing input. Empty means no write.
+pub fn ImageSession.query(mut session: ImageSession) -> str {
+    if session.phase != .Initial { return "" }
+    session.phase = .Query
+    "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\"
+}
+
+/// Acknowledge every nonempty write. A short or uncertain write is a failure.
+pub fn ImageSession.delivered(mut session: ImageSession, accepted: bool) -> bool {
+    if session.pending {
+        session.pending = false
+        if accepted {
+            session.recovery = .None
+        } else {
+            session.phase = .Cells
+            session.current = ""
+            if session.recovery == .None { session.recovery = .Remove }
+        }
+        return accepted
+    }
+    if session.phase != .Query { return false }
+    if !accepted { session.recovery = .Cancel }
+    session.phase = if accepted { .Waiting } else { .Cells }
+    accepted
+}
+
+priv const IMAGE_REPLY: str = "\x1b_Gi=31;OK\x1b\\"
+
+priv fn flush_prefix(mut session: ImageSession, mut keys: std.bytes.Bytes) {
+    keys.push_str_range(IMAGE_REPLY, 0, session.matched)
+    session.matched = 0
+}
+
+/// Pass an empty chunk at the deadline. Retain only a possible reply prefix.
+pub fn ImageSession.receive(mut session: ImageSession, now: u64, chunk: [u8], mut keys: std.bytes.Bytes) -> bool {
+    if session.phase == .Waiting && now >= session.deadline {
+        flush_prefix(mut session, mut keys)
+        session.phase = .Cells
+    }
+    if session.phase != .Waiting {
+        keys.push_bytes(chunk)
+        return session.phase == .Ready
+    }
+    for i: u64 in 0..chunk.len {
+        let b = chunk[i]
+        if b != IMAGE_REPLY.byte(session.matched) {
+            // An invalid or negative answer for our own query is final.
+            let addressed = session.matched >= "\x1b_Gi=31;".len()
+            flush_prefix(mut session, mut keys)
+            if addressed {
+                session.phase = .Cells
+                keys.push_bytes(chunk[i..])
+                return false
+            }
+            if b != 27 { keys.push_byte(b); continue }
+        }
+        session.matched += 1
+        if session.matched == IMAGE_REPLY.len() {
+            session.matched = 0
+            session.phase = .Ready
+            keys.push_bytes(chunk[i + 1..])
+            return true
+        }
+    }
+    false
+}
+
+@derive(Copy, Eq)
+pub enum ImageOutput { Graphics, Cells, Invalid, Pending }
+
+/// The cell route can still carry deletion or recovery bytes. Deliver
+/// nonempty wire before the cell diff. Pending needs the prior write result.
+pub struct ImageFrame {
+    pub route: ImageOutput,
+    pub wire: str = "",
+}
+
+priv const DELETE_IMAGE: str = "\x1b_Ga=d,d=I,i=8,q=2;\x1b\\"
+
+priv fn placement(area: ui.tokens.Area, width: u64, height: u64, pixels: [terminal.Color]) -> str {
+    let row = area.y.to_u64() + 1
+    let col = area.x.to_u64() + 1
+    let wire = "\x1b7\x1b[$row;${col}H"
+    wire.push("\x1b_Ga=T,f=24,t=d,i=8,s=$width,v=$height,c=${area.w},r=${area.h},C=1,")
+    // 1,024 RGB triples encode to exactly 4,096 ASCII bytes without padding.
+    let count = width * height
+    let start = 0u64
+    while start < count {
+        let end = std.num.min(start + 1024, count)
+        let raw = Vec.with_capacity<u8>((end - start) * 3)
+        for i: u64 in start..end {
+            let .Rgb { r, g, b } = pixels[i] else { return "" }
+            raw.push(r)
+            raw.push(g)
+            raw.push(b)
+        }
+        if start > 0 { wire.push("\x1b_G") }
+        wire.push(if end < count { "q=2,m=1;" } else { "q=2,m=0;" })
+        std.enc.push_base64(mut wire, raw, raw.len(), std.enc.Base64.Standard)
+        wire.push("\x1b\\")
+        start = end
+    }
+    wire.push("\x1b8")
+    wire
+}
+
+/// Paint a fallback or schedule a placement on a freshly painted base grid.
+/// Pass every covering rectangle, then paint the overlays above these cells.
+pub fn ImageSession.frame(
+    mut session: ImageSession, mut grid: terminal.Grid, area: ui.tokens.Area,
+    width: u64, height: u64, pixels: [terminal.Color], covers: [ui.tokens.Area],
+) -> ImageFrame {
+    if session.pending || session.phase == .Query { return ImageFrame { route: .Pending } }
+    if !valid_image_size(width, height) || pixels.len < width * height {
+        return image_transition(mut session, .Invalid, "")
+    }
+    if session.phase == .Ready && visible_image(grid, area, covers) {
+        let next = placement(area, width, height, pixels)
+        if !next.is_empty() {
+            let resized = grid.cols != session.cols || grid.rows != session.rows
+            session.cols = grid.cols
+            session.rows = grid.rows
+            return image_transition(mut session, .Graphics, move next, resized)
+        }
+    }
+    let _ = render_image(mut grid, area, width, height, pixels, .Unavailable, session.depth)
+    image_transition(mut session, .Cells, "")
+}
+
+priv fn visible_image(grid: terminal.Grid, area: ui.tokens.Area, covers: [ui.tokens.Area]) -> bool {
+    if area.is_empty() || area.intersect(terminal.clip_rect(grid)) != area { return false }
+    for cover in covers {
+        if !area.intersect(cover).is_empty() { return false }
+    }
+    true
+}
+
+priv fn image_transition(
+    mut session: ImageSession, route: ImageOutput, move next: str, resized: bool = false,
+) -> ImageFrame {
+    if session.recovery != .None {
+        session.pending = true
+        // CAN and ST abort an interrupted CSI or APC. Cursor position after
+        // a partial upload is unknown, so return to an absolute origin.
+        let wire = "\x18\x1b\\"
+        if session.recovery == .Remove { wire.push("$DELETE_IMAGE\x1b[1;1H") }
+        return ImageFrame { route, wire }
+    }
+    if !resized && session.current == next { return ImageFrame { route } }
+    let wire = if session.current.is_empty() { "" } else { DELETE_IMAGE }
+    wire.push(next)
+    session.current = move next
+    session.pending = true
+    ImageFrame { route, wire }
+}
+
+/// Release held input and retire the owned ID. Retry failed cleanup on
+/// the same channel before restoring terminal modes.
+pub fn ImageSession.close(mut session: ImageSession, mut keys: std.bytes.Bytes) -> ImageFrame {
+    if session.pending || session.phase == .Query { return ImageFrame { route: .Pending } }
+    flush_prefix(mut session, mut keys)
+    session.phase = .Cells
+    image_transition(mut session, .Cells, "")
+}

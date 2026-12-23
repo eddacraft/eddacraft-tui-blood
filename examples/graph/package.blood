@@ -1,0 +1,11 @@
+Package {
+    name: "graph"
+    entry: "graph.main"
+    caps: [.Env, .Stdio]
+    ffi: .Some { value: Ffi { symbols: [] } }
+    deps: [
+        Dep { name: "eddatui", caps: [.Env], allow_ffi: true }
+        Dep { name: "terminal", source: .Blood, caps: [.Env], allow_ffi: true }
+        Dep { name: "mermaid", source: .Blood }
+    ]
+}
