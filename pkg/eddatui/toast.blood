@@ -34,6 +34,7 @@ pub struct Toast {
 }
 
 @derive(Copy)
+// Indices into PreparedText.clusters, with exclusive ends.
 priv struct ToastLine {
     start: u64 = 0,
     end: u64 = 0,
@@ -64,15 +65,15 @@ priv fn toast_lines(text: PreparedText, width: u64, marker: bool) -> Vec<ToastLi
                 used = 0
             }
             if used == 0 {
-                line.start = cluster.start
-                line.end = cluster.start
-                line.before_ellipsis = cluster.start
+                line.start = j
+                line.end = j
+                line.before_ellipsis = j
             }
             used += cluster.width
             // Wcwidth may paint several pieces per grapheme. Bound the byte
             // range before drawing so a cut never emits only some pieces.
-            if used <= width { line.end = cluster.end }
-            if used < width && j < word.end { line.before_ellipsis = cluster.end }
+            if used <= width { line.end = j + 1 }
+            if used < width && j < word.end { line.before_ellipsis = j + 1 }
         }
         for _ in 0..word.hard_breaks {
             rows.push(line)
@@ -155,6 +156,25 @@ pub fn Toast.draw(
     paint_toast(plan, note.severity, mut grid, bounds, theme, depth)
 }
 
+// A parent can mask part of a row after wrapping. Under Wcwidth the
+// toolkit can emit several glyphs per cluster. Submit all or none and
+// preserve the original advance for later glyphs and the ellipsis.
+priv fn toast_run(
+    mut grid: terminal.Grid, x: u64, y: u64, text: PreparedText,
+    first: u64, stop: u64, ink: terminal.Style,
+) -> u64 {
+    let clip = terminal.clip_rect(grid)
+    let col = x
+    for i: u64 in first..stop {
+        let c = text.clusters[i]
+        if c.width > 0 && col >= clip.x.to_u64() && col + c.width <= clip.right() {
+            let _ = terminal.put_str_range(mut grid, col, y, c.width, text.raw, c.start, c.end, ink)
+        }
+        col += c.width
+    }
+    col
+}
+
 priv fn paint_toast(
     plan: ToastLayout, severity: ToastSeverity, mut grid: terminal.Grid, bounds: ui.tokens.Area,
     theme: Theme, depth: ColourDepth,
@@ -171,16 +191,13 @@ priv fn paint_toast(
             let row = y - inner.y.to_u64()
             if row < plan.icons.len() {
                 let icon = plan.icons[row]
-                let _ = terminal.put_str_range(mut grid, x, y, inner.w.to_u64(),
-                    plan.marker.raw, icon.start, icon.end, ink)
+                let _ = toast_run(mut grid, x, y, plan.marker, icon.start, icon.end, ink)
             }
             if row >= plan.top && row - plan.top < plan.lines.len() {
                 let line = plan.lines[row - plan.top]
                 let cut = y + 1 == inner.bottom() && row + 1 < plan.top + plan.lines.len()
-                let cols = inner.w.to_u64() - plan.indent
                 let stop = if cut { line.before_ellipsis } else { line.end }
-                let end = terminal.put_str_range(mut grid, x + plan.indent, y, cols,
-                    plan.message.raw, line.start, stop, base)
+                let end = toast_run(mut grid, x + plan.indent, y, plan.message, line.start, stop, base)
                 if cut { terminal.put_grapheme(mut grid, end, y, "…", base) }
             }
         }
