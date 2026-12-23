@@ -1,0 +1,76 @@
+namespace eddatui
+
+@derive(Copy, Eq)
+pub enum ToastPlacement { TopLeft, Top, TopRight, BottomLeft, Bottom, BottomRight }
+
+pub struct ToastStack {
+    pub placement: ToastPlacement = .TopRight,
+    pub width: u16 = 32,
+    pub gap: u16 = 0,
+    priv entries: Vec<Toast> = [],
+    priv limit: Option<u64> = .None,
+}
+
+pub fn ToastStack.new() -> ToastStack { ToastStack {} }
+
+pub fn ToastStack.push(mut stack: ToastStack, move note: Toast) {
+    stack.entries.push(move note)
+    trim_toasts(mut stack)
+}
+
+pub fn ToastStack.len(stack: ToastStack) -> u64 { stack.entries.len() }
+
+/// Evict excess entries immediately, oldest first. None disables the cap.
+pub fn ToastStack.set_limit(mut stack: ToastStack, limit: Option<u64>) {
+    stack.limit = limit
+    trim_toasts(mut stack)
+}
+
+priv fn trim_toasts(mut stack: ToastStack) {
+    if stack.limit is .Some(cap) {
+        let count = stack.len()
+        if count > cap { stack.entries.drop_front(count - cap) }
+    }
+}
+
+/// Dismiss by retained index, oldest first. A missing index has no effect.
+pub fn ToastStack.dismiss(mut stack: ToastStack, index: u64) -> bool {
+    stack.entries.try_remove(index) is .Some(_)
+}
+
+/// Paint from the chosen edge toward the opposite one, measuring each
+/// candidate once. Skip the rest as soon as the remaining space runs out.
+pub fn ToastStack.draw(
+    stack: ToastStack, mut grid: terminal.Grid, area: ui.tokens.Area,
+    theme: Theme = Theme {}, depth: ColourDepth = .TrueColor,
+) {
+    let bounds = pane_bounds(grid, area)
+    if bounds.w < 4 || bounds.h < 3 { return }
+    let width = std.num.min(bounds.w, std.num.max(stack.width, 4))
+    let spare = (bounds.w - width).to_u64()
+    let offset = match stack.placement {
+        .TopLeft | .BottomLeft => 0u64,
+        .TopRight | .BottomRight => spare,
+        .Top | .Bottom => spare / 2,
+    }
+    let bottom = match stack.placement {
+        .BottomLeft | .Bottom | .BottomRight => true,
+        _ => false,
+    }
+    let x = bounds.x.to_u64() + offset
+    let space = bounds.h.to_u64()
+    let count = stack.entries.len()
+    for i: u64 in 0..count {
+        if space < 3 { break }
+        let index = if bottom { count - 1 - i } else { i }
+        let plan = toast_layout(stack.entries[index], width, grid.width_method)
+        // A bottom stack fits the newest complete suffix. Only the newest may be clipped.
+        let height = toast_height(plan)
+        if bottom && i > 0 && height > space { break }
+        let rows = std.num.min(height, space)
+        let y = if bottom { bounds.y.to_u64() + space - rows } else { bounds.bottom() - space }
+        let box = terminal.rect(x, y, width.to_u64(), rows)
+        paint_toast(plan, stack.entries[index].severity, mut grid, box, theme, depth)
+        space = (space - rows).saturating_sub(stack.gap.to_u64())
+    }
+}

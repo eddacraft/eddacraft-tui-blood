@@ -2,7 +2,7 @@
 
 | ID | Priority | Status |
 | --- | --- | --- |
-| SPEC | high | Ready |
+| SPEC | high | Complete |
 
 **Last reviewed:** 2026-12-23
 
@@ -61,4 +61,5 @@ The public [JSON fixtures](https://github.com/eddacraft/eddacraft-tui/tree/694ef
 - Verification mapping: plans/verification/SPEC-004.md
 - **Files:** pkg/eddatui/spec*.blood, pkg/eddatui/{table,nav_tests}.blood, docs/{catalogue,navigation}.md
 - **Evidence:** Run catalogue_frames for the [three public templates](../../tests/fixtures/json_render) at four breakpoint widths and at 80×24, full and clipped tables, plot cells and an explicit HeatMap placeholder. Run data_navigation to check column boundaries in the interactive widget too.
-- **Status:** In Progress
+- **Integration:** [PR #14](https://github.com/eddacraft/eddacraft-tui-blood/pull/14) at `448abcb`.
+- **Status:** Complete

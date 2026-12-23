@@ -1,0 +1,261 @@
+namespace eddatui
+
+test "editor_context EDIT-BYTES@2 no-edit round trips and final empty lines" {
+    let inputs: Vec<str> = ["", "\n", "\r\n", "a\nb\n", "a\r\nb", "a\nb\r\nc", "a\r\nb\n", "\r", "李\r🙂\nλ"]
+    let counts: Vec<u64> = [1, 2, 2, 3, 2, 3, 3, 1, 2]
+    for i: u64 in 0..inputs.len() {
+        let ed = Editor.new(inputs[i])
+        assert ed.content() == inputs[i]
+        assert ed.line_count() == counts[i]
+        assert !ed.dirty() && !ed.saved()
+    }
+}
+
+test "editor_context EDIT-BYTES@2 multibyte insert, erase, split, join and paste" {
+    let ed = Editor.new("first\r\n李xy\nlast")
+    ed.set_cursor(1, 1)
+    ed.handle(.Key { action: .Character { code: 0x1f642 } })
+    assert ed.content() == "first\r\n李🙂xy\nlast" && ed.cursor().column == 2
+    ed.handle(.Key { action: .Backspace })
+    assert ed.content() == "first\r\n李xy\nlast" && ed.cursor().column == 1
+    ed.handle(.Key { action: .Delete })
+    assert ed.content() == "first\r\n李y\nlast"
+    ed.handle(.Key { action: .Select })
+    assert ed.content() == "first\r\n李\r\ny\nlast"
+    ed.handle(.Key { action: .Backspace })
+    assert ed.content() == "first\r\n李y\nlast"
+    ed.handle(.Paste { text: "é\nλ\r\n+" })
+    assert ed.content() == "first\r\n李é\nλ\r\n+y\nlast"
+    assert ed.cursor() == EditorPoint { line: 3, column: 1 }
+    ed.handle(.Key { action: .End })
+    ed.handle(.Key { action: .Delete })
+    assert ed.content() == "first\r\n李é\nλ\r\n+ylast"
+    assert ed.dirty() && !ed.saved()
+
+    let lf = Editor.new("a\nbc\r\nd")
+    lf.set_cursor(1, 1)
+    lf.handle(.Key { action: .Select })
+    assert lf.content() == "a\nb\nc\r\nd"
+    let bare = Editor.new("α")
+    bare.handle(.Key { action: .Select })
+    assert bare.content() == "\nα"
+}
+
+test "editor_context EDIT-GUARD@1 protected context rejects insertion and joins" {
+    let original = "header\r\none\ntwo\r\ntail"
+    let ed = Editor.new(original, 1, 1)
+    assert ed.cursor() == EditorPoint { line: 1 }
+    assert !ed.editable(0) && ed.editable(1) && ed.editable(2) && !ed.editable(3)
+    ed.handle(.Key { action: .Backspace })
+    assert ed.cursor() == EditorPoint { line: 1 }
+    ed.set_cursor(2, 3)
+    ed.handle(.Key { action: .Delete })
+    assert ed.cursor() == EditorPoint { line: 2, column: 3 }
+    ed.set_cursor(0, 6)
+    ed.handle(.Paste { text: "unsafe" })
+    ed.handle(.Key { action: .Delete })
+    assert ed.cursor() == EditorPoint { column: 6 }
+    ed.set_cursor(3, 0)
+    ed.handle(.Key { action: .Backspace })
+    ed.handle(.Key { action: .Select })
+    assert ed.cursor() == EditorPoint { line: 3 }
+    assert !ed.dirty() && ed.content() == original
+
+    ed.set_cursor(1, 0)
+    ed.handle(.Paste { text: "start\n" })
+    assert ed.content() == "header\r\nstart\none\ntwo\r\ntail"
+    assert ed.cursor() == EditorPoint { line: 2 } && ed.dirty()
+    assert ed.editable(3) && !ed.editable(4)
+    ed.handle(.Key { action: .Backspace })
+    assert ed.content() == "header\r\nstartone\ntwo\r\ntail"
+    assert ed.editable(2) && !ed.editable(3)
+    ed.handle(.Key { action: .End })
+    ed.handle(.Key { action: .Delete })
+    assert ed.content() == "header\r\nstartonetwo\r\ntail"
+    assert ed.cursor() == EditorPoint { line: 1, column: 8 }
+    assert ed.editable(1) && !ed.editable(2)
+}
+
+test "editor_context EDIT-GUARD@1 selections touching or crossing either boundary are atomic" {
+    let source = "H\r\nabc\nde\nT"
+    let ed = Editor.new(source, 1, 1)
+    let first = EditorPoint { line: 1 }
+    let last = EditorPoint { line: 2, column: 2 }
+    let starts: Vec<EditorPoint> = [EditorPoint { column: 1 }, EditorPoint {}, last, first]
+    let ends: Vec<EditorPoint> = [first, last, EditorPoint { line: 3 }, EditorPoint { line: 3, column: 1 }]
+    for i: u64 in 0..starts.len() {
+        for reverse in [false, true] {
+            let anchor = if reverse { ends[i] } else { starts[i] }
+            let cursor = if reverse { starts[i] } else { ends[i] }
+            ed.select(anchor, cursor)
+            ed.handle(.Key { action: .Delete })
+            assert ed.content() == source && !ed.dirty() && ed.cursor() == cursor
+            ed.handle(.Paste { text: "x\ny" })
+            assert ed.content() == source && !ed.dirty() && ed.cursor() == cursor
+            ed.handle(.Key { action: .Backspace })
+            assert ed.content() == source && !ed.dirty() && ed.cursor() == cursor
+        }
+    }
+    ed.select(last, first)
+    ed.handle(.Paste { text: "λ\r\n雪" })
+    assert ed.content() == "H\r\nλ\r\n雪\nT" && ed.dirty()
+    assert ed.cursor() == EditorPoint { line: 2, column: 1 }
+    ed.select(first, ed.cursor())
+    ed.handle(.Key { action: .Delete })
+    assert ed.content() == "H\r\n\nT" && ed.dirty()
+    assert ed.cursor() == first && ed.editable(1) && !ed.editable(2)
+}
+
+test "editor_context EDIT-GUARD@1 all protected, empty document and clamped endpoints" {
+    let max = 18446744073709551615u64
+    let locked = Editor.new("H\nT", 1, 1)
+    locked.select(EditorPoint {}, EditorPoint { line: max, column: max })
+    locked.handle(.Key { action: .Character { code: 'x' } })
+    locked.handle(.Key { action: .Delete })
+    assert locked.cursor() == EditorPoint { line: 1, column: 1 }
+    assert !locked.dirty() && locked.content() == "H\nT"
+    let blank = Editor.new("", max, max)
+    blank.handle(.Paste { text: "x" })
+    assert blank.cursor() == EditorPoint {} && !blank.editable(0)
+    assert blank.content() == "" && !blank.dirty()
+    let empty = Editor.new("")
+    empty.handle(.Key { action: .Backspace })
+    empty.handle(.Key { action: .Delete })
+    assert empty.cursor() == EditorPoint {} && !empty.dirty()
+    empty.handle(.Paste { text: "α" })
+    assert empty.content() == "α" && empty.dirty() && empty.cursor().column == 1
+}
+
+@derive(Copy, Eq)
+priv enum SinkError { Full, Denied }
+
+priv struct TestSink {
+    attempts: Vec<str> = [],
+    fail: bool = true,
+}
+
+priv fn editor_write(mut sink: TestSink, content: str) -> Option<SinkError> {
+    sink.attempts.push(content.clone())
+    if sink.fail { .Some(.Full) } else { .None }
+}
+
+test "editor_context EDIT-SAVE@1 handoff, typed failure and retry without losing edits" {
+    let ed = Editor.new("H\nλ\r\nT", 1, 1)
+    ed.handle(.Paste { text: "z" })
+    let sink = TestSink {}
+    let cursor = ed.cursor()
+    assert ed.dirty() && !ed.saved() && ed.content() == "H\nzλ\r\nT"
+    assert ed.save(mut sink, editor_write) == .Some(.Full)
+    assert sink.attempts.len() == 1 && sink.attempts[0] == "H\nzλ\r\nT"
+    assert ed.content() == sink.attempts[0] && ed.cursor() == cursor
+    assert ed.dirty() && !ed.saved()
+    sink.fail = false
+    assert ed.save(mut sink, editor_write) == .None
+    assert !ed.dirty() && ed.saved() && ed.cursor() == cursor
+    assert sink.attempts.len() == 2 && sink.attempts[1] == sink.attempts[0]
+    ed.handle(.Key { action: .Delete })
+    assert ed.dirty() && !ed.saved() && ed.content() == "H\nz\r\nT"
+}
+
+priv fn editor_frame(ed: Editor, area: ui.tokens.Area) -> Frame {
+    let grid = terminal.new_grid(14, 5)
+    let ink = terminal.style_fg(terminal.ansi(2))
+    terminal.fill_rect(mut grid, terminal.rect(0, 0, 14, 5), std.text.Char('#'), ink)
+    ed.draw(mut grid, area)
+    let frame = capture(grid, "editor")
+    for y: u64 in 0..grid.rows {
+        for x: u64 in 0..grid.cols {
+            if !area.contains(x, y) {
+                let cell = frame.cells[y * grid.cols + x]
+                assert cell.text == "#" && cell.style == ink
+            }
+        }
+    }
+    frame
+}
+
+test "editor_context EDIT-VIEW@1 page both ways, follow graphemes and resize" {
+    let ed = Editor.new("top\nabc\nnext\na李e\u{301}x\nend", 1, 1)
+    let area = terminal.rect(1, 1, 10, 2)
+    ed.handle(.Key { action: .End })
+    let first = editor_frame(ed, area)
+    assert first.row(1) == "# 1 top    ###"
+    assert first.row(2) == "# 2 abc    ###"
+    assert first.cursor_visible && first.cursor_col == 7 && first.cursor_row == 2
+    ed.handle(.Key { action: .PageDown }, 2)
+    let page = editor_frame(ed, area)
+    assert page.row(1) == "# 3 next   ###"
+    assert page.row(2) == "# 4 a李e\u{301}x  ###"
+    assert page.cells[33].width == 2 && page.cells[34].width == 0
+    assert page.cells[35].text == "e\u{301}"
+    assert page.cursor_visible && page.cursor_col == 8 && page.cursor_row == 2
+    let small = editor_frame(ed, terminal.rect(2, 2, 5, 1))
+    assert small.row(2) == "## 4 e\u{301}x#######"
+    assert small.cursor_visible && small.cursor_col == 6 && small.cursor_row == 2
+    assert editor_frame(ed, area) == page
+    ed.handle(.Key { action: .PageUp }, 2)
+    assert editor_frame(ed, area) == first
+    assert !ed.dirty() && ed.cursor() == EditorPoint { line: 1, column: 3 }
+    assert !editor_frame(ed, terminal.rect(2, 2, 0, 1)).cursor_visible
+    assert !editor_frame(ed, terminal.rect(2, 2, 1, 0)).cursor_visible
+}
+
+test "editor_context EDIT-VIEW@1 arrow navigation, clipped neighbours and extreme paging" {
+    let ed = Editor.new("x\n李e\u{301}x\nλ", 1, 1)
+    ed.handle(.Key { action: .Right })
+    ed.handle(.Key { action: .Right })
+    assert ed.cursor() == EditorPoint { line: 1, column: 2 }
+    ed.handle(.Key { action: .Down })
+    assert ed.cursor() == EditorPoint { line: 2, column: 1 }
+    ed.handle(.Key { action: .Home })
+    ed.handle(.Key { action: .Left })
+    assert ed.cursor() == EditorPoint { line: 1, column: 3 }
+    ed.handle(.Key { action: .Up })
+    assert ed.cursor() == EditorPoint { column: 1 }
+    ed.handle(.Key { action: .PageDown }, 18446744073709551615u64)
+    assert ed.cursor() == EditorPoint { line: 2, column: 1 }
+    ed.handle(.Key { action: .PageUp }, 18446744073709551615u64)
+    assert ed.cursor() == EditorPoint { column: 1 }
+
+    ed.set_cursor(1, 1)
+    let narrow = editor_frame(ed, terminal.rect(2, 2, 1, 1))
+    assert narrow.cursor_visible && narrow.cursor_col == 2
+    assert narrow.cells[30].text == "e\u{301}"
+    ed.handle(.Key { action: .Home })
+    let one = editor_frame(ed, terminal.rect(2, 2, 1, 1))
+    assert one.cursor_visible && one.cursor_col == 2 && one.cells[30].text == " "
+
+    let grid = terminal.new_grid(8, 1)
+    let ink = terminal.style_fg(terminal.ansi(2))
+    let _ = terminal.put_str(mut grid, 0, 0, "界....界", ink)
+    let original = capture(grid, "")
+    terminal.push_clip(mut grid, terminal.rect(1, 0, 6, 1))
+    ed.draw(mut grid, terminal.rect(0, 0, 7, 1), false)
+    let clipped = capture(grid, "")
+    assert !clipped.cursor_visible
+    for i: u64 in [0u64, 1u64, 6u64, 7u64] {
+        assert clipped.cells[i] == original.cells[i]
+    }
+    assert clipped.cells[2].text == "e\u{301}" && clipped.cells[3].text == "x"
+    assert !ed.dirty() && ed.cursor() == EditorPoint { line: 1 }
+}
+
+test "editor_context EDIT-VIEW@1 reserve a whole wide cluster under the cursor" {
+    let ed = Editor.new("a李x")
+    ed.set_cursor(0, 1)
+    let wide = editor_frame(ed, terminal.rect(1, 1, 5, 1))
+    assert wide.cursor_visible && wide.cursor_col == 4
+    assert wide.cells[18].text == "李" && wide.cells[18].width == 2
+    assert wide.cells[19].width == 0
+}
+
+test "editor_context EDIT-VIEW@1 clipping never paints part of a joined grapheme" {
+    let ed = Editor.new("👩‍💻a")
+    let grid = terminal.new_grid(6, 1)
+    grid.width_method = .Wcwidth
+    ed.draw(mut grid, terminal.rect(0, 0, 3, 1), false)
+    assert capture(grid, "").row(0) == ""
+    terminal.push_clip(mut grid, terminal.rect(2, 0, 4, 1))
+    ed.draw(mut grid, terminal.rect(0, 0, 6, 1), false)
+    assert capture(grid, "").row(0) == "    a"
+}

@@ -19,6 +19,7 @@ priv struct FormOverlay {
 
 pub struct OverlayStack {
     pub base: Form,
+    pub toasts: ToastStack = ToastStack.new(),
     priv layers: Vec<FormOverlay> = [],
 }
 
@@ -73,6 +74,7 @@ pub fn OverlayStack.draw(
     let bounds = area.intersect(terminal.rect(0, 0, grid.cols, grid.rows))
     let n = stack.depth()
     paint_form(stack.base, mut grid, bounds, theme, depth, n == 0)
+    stack.toasts.draw(mut grid, bounds, theme, depth)
     for i: u64 in 0..n {
         let pane = form_overlay_area(stack.layers[i], bounds)
         if stack.layers[i].palette {

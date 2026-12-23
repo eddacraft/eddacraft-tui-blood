@@ -1,0 +1,268 @@
+namespace eddatui
+
+priv fn toast_frame(note: Toast, width: u16, height: u16) -> Frame {
+    let grid = terminal.new_grid(width.to_u64(), height.to_u64())
+    note.draw(mut grid, terminal.rect(0, 0, grid.cols, grid.rows))
+    capture(grid, "")
+}
+
+test "toast_stack TOAST-WRAP@1 word boundaries, exact fits and explicit blank lines" {
+    let note = Toast { message: "a  b cd ef\n\nabcdefgh", severity: .Success }
+    assert note.measured_height(16) == 7
+    let frame = toast_frame(note, 16, 7)
+    assert frame.row(0) == "╭──────────────╮"
+    assert frame.row(1) == "│[ OK ] a  b cd│"
+    assert frame.row(2) == "│       ef     │"
+    assert frame.row(3) == "│              │"
+    assert frame.row(4) == "│       abcdefg│"
+    assert frame.row(5) == "│       h      │"
+    assert frame.row(6) == "╰──────────────╯"
+}
+
+test "toast_stack TOAST-WRAP@1 wrap a custom wide marker then move its message alongside" {
+    let note = Toast { message: "é界", icon: .Some("界👩‍💻") }
+    assert note.measured_height(5) == 5
+    let narrow = toast_frame(note, 5, 5)
+    assert narrow.row(1) == "│界 │"
+    assert narrow.row(2) == "│👩‍💻 │"
+    assert narrow.cells[11].text == "👩‍💻" && narrow.cells[11].width == 2
+    assert narrow.cells[12].width == 0
+    assert narrow.row(3) == "│é界│" && narrow.cells[16].width == 1
+    for width: u16 in 6..9 {
+        assert note.measured_height(width) == 4
+        let frame = toast_frame(note, width, 4)
+        assert frame.row(1).contains("│界👩‍💻")
+        assert frame.row(2).contains("│é界")
+    }
+    assert note.measured_height(9) == 4
+    let split = toast_frame(note, 9, 4)
+    assert split.row(1) == "│界👩‍💻 é │"
+    assert split.row(2) == "│     界│" && split.cells[25].width == 0
+    assert note.measured_height(10) == 3
+    assert toast_frame(note, 10, 3).row(1) == "│界👩‍💻 é界│"
+    let body = Toast { message: "a👩‍💻é" }
+    assert body.measured_height(11) == 4
+    let wide = toast_frame(body, 11, 4)
+    assert wide.row(1) == "│[ i ] a👩‍💻│" && wide.cells[20].width == 0
+    assert wide.row(2) == "│      é  │"
+}
+
+priv fn check_toast_style(severity: ToastSeverity, marker: str, ink: terminal.Style) {
+    let note = Toast { message: "ok", severity }
+    let frame = toast_frame(note, 16, 3)
+    assert frame.row(1).contains(marker)
+    assert frame.cells[0].style == ink && frame.cells[17].style == ink
+    assert frame.cells[1].style == ink
+    if severity == .Unknown {
+        assert frame.row(0) == "┌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┐"
+        assert frame.row(1) == "╎[ ?? ] ok     ╎"
+    }
+}
+
+test "toast_stack TOAST-PLACE@1 severity drives icon, border and style" {
+    let t = Theme {}
+    check_toast_style(.Info, "[ i ] ok", terminal.style_full(t.info, .Default, terminal.ATTR_BOLD))
+    check_toast_style(.Success, "[ OK ] ok", terminal.style_full(t.success, .Default, terminal.ATTR_BOLD))
+    check_toast_style(.Error, "[ ERR ] ok", terminal.style_full(t.error, .Default, terminal.ATTR_BOLD))
+    check_toast_style(.Warning, "[ WARN ] ok", terminal.style_full(t.warning, .Default, terminal.ATTR_BOLD))
+    check_toast_style(.Running, "[ .. ] ok", terminal.style_full(t.info, .Default, terminal.ATTR_BOLD))
+    check_toast_style(.Skipped, "[ N/A ] ok", terminal.style_fg(t.muted))
+    check_toast_style(.Blocked, "[ BLOCKED ] ok", terminal.style_full(t.bg, t.error, terminal.ATTR_BOLD))
+    check_toast_style(.Unknown, "[ ?? ] ok", terminal.style_fg(t.muted))
+}
+
+test "toast_stack TOAST-PLACE@1 clipped text yields to the marker and preserves adjacent cells" {
+    let note = Toast { message: "connection lost to the daemon", severity: .Error }
+    assert toast_frame(note, 16, 3).row(1) == "│[ ERR ] conne…│"
+    assert toast_frame(note, 9, 3).row(1) == "│[ ERR ]│"
+    let wide = Toast { message: "界界\nend" }
+    assert toast_frame(wide, 12, 3).row(1) == "│[ i ] 界… │"
+
+    let grid = terminal.new_grid(20, 5)
+    let ink = terminal.style_fg(Theme {}.accent)
+    terminal.fill_rect(mut grid, terminal.rect(0, 0, 20, 5), std.text.Char('#'), ink)
+    terminal.put_grapheme(mut grid, 2, 2, "界", ink)
+    terminal.put_grapheme(mut grid, 16, 2, "界", ink)
+    let before = capture(grid, "")
+    for width: u16 in 0..4 {
+        assert wide.measured_height(width) == 0
+        wide.draw(mut grid, terminal.rect(1, 1, width.to_u64(), 3))
+    }
+    wide.draw(mut grid, terminal.rect(1, 1, 16, 2))
+    assert capture(grid, "") == before
+    let clip = terminal.rect(3, 1, 14, 3)
+    terminal.push_clip(mut grid, clip)
+    note.draw(mut grid, terminal.rect(2, 1, 16, 3))
+    assert terminal.clip_rect(grid) == clip
+    terminal.pop_clip(mut grid)
+    let frame = capture(grid, "")
+    assert frame.row(2) == "##界 ERR ] conne界##"
+    for y: u64 in 0..5 {
+        for x: u64 in 0..20 {
+            if !clip.contains(x, y) || (y == 2 && (x == 3 || x == 16)) {
+                let i = y * 20 + x
+                assert frame.cells[i] == before.cells[i]
+            }
+        }
+    }
+}
+
+priv fn check_toast_anchor(placement: ToastPlacement, x: u64, y: u64) {
+    let stack = ToastStack.new()
+    stack.placement = placement
+    stack.width = 12
+    stack.gap = 2
+    stack.push(Toast { message: "old\nline" })
+    stack.push(Toast { message: "new" })
+    let grid = terminal.new_grid(29, 15)
+    terminal.fill_rect(mut grid, terminal.rect(0, 0, 29, 15), std.text.Char('#'), terminal.style_fg(.Default))
+    let before = capture(grid, "")
+    stack.draw(mut grid, terminal.rect(3, 2, 23, 11))
+    let frame = capture(grid, "")
+    assert frame.cells[y * 29 + x].text == "╭"
+    assert frame.cells[(y + 3) * 29 + x + 11].text == "╯"
+    assert frame.cells[(y + 6) * 29 + x].text == "╭"
+    assert frame.cells[(y + 8) * 29 + x + 11].text == "╯"
+    assert frame.row(y + 1).contains("│[ i ] old │")
+    assert frame.row(y + 2).contains("│      line│")
+    assert frame.row(y + 7).contains("│[ i ] new │")
+    let older = terminal.rect(x, y, 12, 4)
+    let newer = terminal.rect(x, y + 6, 12, 3)
+    for row: u64 in 0..15 {
+        for col: u64 in 0..29 {
+            if !older.contains(col, row) && !newer.contains(col, row) {
+                let i = row * 29 + col
+                assert frame.cells[i] == before.cells[i]
+            }
+        }
+    }
+}
+
+test "toast_stack TOAST-PLACE@1 anchor top and bottom by measured heights in a translated pane" {
+    check_toast_anchor(.TopLeft, 3, 2)
+    check_toast_anchor(.Top, 8, 2)
+    check_toast_anchor(.TopRight, 14, 2)
+    check_toast_anchor(.BottomLeft, 3, 4)
+    check_toast_anchor(.Bottom, 8, 4)
+    check_toast_anchor(.BottomRight, 14, 4)
+}
+
+priv fn toast_stack_frame(stack: ToastStack, height: u64) -> Frame {
+    let grid = terminal.new_grid(12, height)
+    stack.draw(mut grid, terminal.rect(0, 0, 12, height))
+    capture(grid, "")
+}
+
+test "toast_stack TOAST-PLACE@1 bottom keeps whole newest entries and top starts at oldest" {
+    let stack = ToastStack.new()
+    stack.push(Toast { message: "ab\ncd" })
+    stack.push(Toast { message: "new" })
+    let top = toast_stack_frame(stack, 6)
+    assert top.row(1) == "│[ i ] ab  │" && top.row(2) == "│      cd  │"
+    assert top.row(4) == "" && top.row(5) == ""
+    stack.placement = .Bottom
+    let bottom = toast_stack_frame(stack, 6)
+    assert bottom.row(0) == "" && bottom.row(2) == ""
+    assert bottom.row(4) == "│[ i ] new │"
+    let both = toast_stack_frame(stack, 7)
+    assert both.row(1) == "│[ i ] ab  │" && both.row(5) == "│[ i ] new │"
+    stack.gap = 1
+    assert toast_stack_frame(stack, 7).row(1) == ""
+    stack.push(Toast { message: "1234567890" })
+    assert toast_stack_frame(stack, 3).row(1) == "│[ i ] 123…│"
+    stack.gap = 65535
+    assert toast_stack_frame(stack, 10).row(4) == ""
+    let grid = terminal.new_grid(12, 10)
+    let empty = capture(grid, "")
+    stack.draw(mut grid, terminal.rect(0, 0, 0, 10))
+    stack.draw(mut grid, terminal.rect(0, 0, 12, 0))
+    assert capture(grid, "") == empty
+}
+
+test "toast_stack TOAST-PLACE@1 limit evicts oldest both on change and on push" {
+    let stack = ToastStack.new()
+    stack.push(Toast { message: "a" })
+    stack.push(Toast { message: "b" })
+    stack.push(Toast { message: "c" })
+    stack.set_limit(.Some(2))
+    assert stack.len() == 2
+    assert toast_stack_frame(stack, 6).row(1) == "│[ i ] b   │"
+    stack.push(Toast { message: "d" })
+    let kept = toast_stack_frame(stack, 6)
+    assert stack.len() == 2
+    assert kept.row(1) == "│[ i ] c   │" && kept.row(4) == "│[ i ] d   │"
+    stack.set_limit(.Some(0))
+    stack.push(Toast { message: "e" })
+    assert stack.len() == 0
+    assert toast_stack_frame(stack, 6) == capture(terminal.new_grid(12, 6), "")
+    stack.set_limit(.None)
+    stack.push(Toast { message: "f" })
+    assert toast_stack_frame(stack, 6).row(1) == "│[ i ] f   │"
+}
+
+test "toast_stack TOAST-LAYER@1 redraw base then notifications then modal through resize and dismissal" {
+    let form = Form.new("Base")
+    form.input("name", "N", "")
+    let panes = OverlayStack.new(move form)
+    let area = terminal.rect(0, 0, 24, 9)
+    let grid = terminal.new_grid(24, 9)
+    panes.toasts.width = 17
+    panes.toasts.push(Toast { message: "Updated!" })
+    panes.toasts.push(Toast { message: "again" })
+    assert panes.draw(mut grid, area) == "name"
+    assert terminal.cell_text(grid, 7, 0) == "╭"
+    assert terminal.cell_text(grid, 7, 2) == "╰"
+    assert panes.handle(.Key { action: .Character { code: 'A' } }, area) == .None
+    assert panes.value(0, "name") == "A"
+
+    let modal = Form.new("Confirm")
+    modal.input("note", "T", "")
+    panes.modal(move modal, 12, 5)
+    assert panes.draw(mut grid, area) == "note"
+    let wide = capture(grid, panes.focus())
+    assert wide.cells[2 * 24 + 7].text == "C" && wide.cells[2 * 24 + 23].text == "╯"
+    assert wide.row(1).contains("│[ i ] Updated! │")
+    assert wide.cells[3 * 24 + 23].text == "╮"
+    let small = terminal.rect(0, 0, 14, 9)
+    assert panes.handle(.Resize { cols: 14, rows: 9 }, small) == .None
+    let narrow_grid = terminal.new_grid(14, 9)
+    assert panes.draw(mut narrow_grid, small) == "note"
+    let narrow = capture(narrow_grid, panes.focus())
+    assert narrow.row(1) == "│[ i ] Update│"
+    assert narrow.row(2) == "│┌Confirm───┐│"
+    assert narrow.cells[3 * 14].text == "╰" && narrow.cells[4 * 14].text == "╭"
+    assert panes.handle(.Resize { cols: 24, rows: 9 }, area) == .None
+    assert panes.draw(mut grid, area) == "note"
+    assert capture(grid, panes.focus()) == wide
+    assert panes.handle(.Key { action: .Character { code: 'B' } }, area) == .None
+    assert panes.value(1, "note") == "B" && panes.value(0, "name") == "A"
+    assert panes.toasts.dismiss(0)
+    assert panes.draw(mut grid, area) == "note"
+    assert capture(grid, panes.focus()).row(1).contains("│[ i ] again    │")
+    assert terminal.cell_text(grid, 23, 3) == "│"
+    assert panes.handle(.Key { action: .Back }, area) == .Cancelled
+    assert panes.draw(mut grid, area) == "name"
+    assert terminal.cell_text(grid, 7, 2) == "╰"
+    assert panes.toasts.dismiss(0) && !panes.toasts.dismiss(0)
+    assert panes.draw(mut grid, area) == "name"
+    let expected = terminal.new_grid(24, 9)
+    let focus = panes.base.draw(mut expected, area)
+    assert capture(grid, panes.focus()) == capture(expected, focus)
+}
+
+test "toast_stack TOAST-WRAP@1 a cut never shows a partial joined sequence" {
+    let note = Toast { message: "👩‍💻\nnext" }
+    let grid = terminal.new_grid(12, 3)
+    grid.width_method = .Wcwidth
+    assert note.measured_height(12, grid.width_method) == 4
+    note.draw(mut grid, terminal.rect(0, 0, 12, 3))
+    assert capture(grid, "").row(1) == "│[ i ] …   │"
+    let marker = Toast { message: "ok", icon: .Some("👩‍💻") }
+    assert marker.measured_height(8, .Unicode) == 3
+    assert marker.measured_height(8, grid.width_method) == 4
+    let thin = terminal.new_grid(4, 4)
+    thin.width_method = .Wcwidth
+    marker.draw(mut thin, terminal.rect(0, 0, 4, 4))
+    assert capture(thin, "").row(1) == "│  │"
+    assert capture(thin, "").row(2) == "│ok│"
+}
