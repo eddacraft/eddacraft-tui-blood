@@ -7,6 +7,8 @@ Workspace {
         "examples/session_probe",
         "examples/graph_probe",
         "examples/event_probe",
-        "examples/weather"
+        "examples/weather",
+        "examples/stream",
+        "examples/runner_probe"
     ]
 }

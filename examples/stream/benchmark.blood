@@ -1,0 +1,32 @@
+namespace stream
+
+priv fn pairs(
+    run: u64, names: Vec<str>, cached: Vec<Sample>, fresh: Vec<Sample>,
+) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    for i: u64 in 0..names.len() {
+        let a = cached[i]
+        let b = fresh[i]
+        let label = names[i]
+        if a.frame != b.frame {
+            std.sys.Stdio.write_out("unequal ${label} ${run}\n")?
+            return
+        }
+        let grid = "${a.frame.cols} ${a.frame.rows}"
+        let work = "${a.measurements} ${a.passes} ${b.measurements} ${b.passes}"
+        std.sys.Stdio.write_out("equal ${label} ${run} ${grid} ${work} ${a.elapsed_ns} ${b.elapsed_ns}\n")?
+    }
+}
+
+priv fn benchmark(names: Vec<str>) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    // Alternate which mode draws first. Comparison and reporting are outside the timers.
+    for run: u64 in 0..30 {
+        let fresh_first = run % 2 == 1
+        let first = replay(fresh_first)
+        let second = replay(!fresh_first)
+        if fresh_first {
+            pairs(run, names, second, first)?
+        } else {
+            pairs(run, names, first, second)?
+        }
+    }
+}

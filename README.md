@@ -66,6 +66,10 @@ The graph probe adds Mermaid as an example dependency. Tests alone use
   Update the clock on a tick and settle focus with read-only redraws.
 - [Measure styled text](docs/prepared.md) as UTF-8 chunks arrive and
   [wrap it around panels](docs/layout.md) using a cached layout.
+- [Replay a streaming log](docs/stream.md) through panel moves and resizes,
+  then compare the same frames with and without caching.
+- [Run an optional command-line interface](docs/runner.md) with caller-owned
+  configuration and command handlers.
 - [Choose a theme and colour depth](docs/shell.md) and compose a header,
   status badges and a footer. The caller supplies terminal facts.
 - [Parse and validate a dashboard](docs/spec.md) against the base vocabulary
@@ -112,6 +116,8 @@ blood test -k terminal_session
 blood test -k prepared_text
 blood test -k pretext_layout
 blood test -k event_trace
+blood test -k streaming_replay
+blood test -k runner_contract
 python3 tests/consumer.py
 ```
 

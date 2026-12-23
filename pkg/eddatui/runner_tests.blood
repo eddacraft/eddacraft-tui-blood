@@ -1,0 +1,179 @@
+namespace eddatui
+
+test "runner_contract RUN-ARGS@1 forwards every token following a named command" {
+    let args: Vec<str> = [
+        "--theme", "ember", "--config", "./my cfg/🌐.toml", "--no-tui", "doctor",
+        "--help", "--", "--unknown", "", "two words", "--theme", "未変更",
+    ]
+    let expected = RunnerOptions {
+        command: .Some("doctor"), config_path: .Some("./my cfg/🌐.toml"),
+        theme: .Some("ember"), mode: .Plain,
+        command_args: ["--help", "--", "--unknown", "", "two words", "--theme", "未変更"],
+    }
+    assert parse_runner_args(args) == .Run { options: expected }
+}
+
+test "runner_contract RUN-ARGS@1 accepts attached values and the global option terminator" {
+    let args: Vec<str> = ["--theme=ember", "--config=./a=b", "--", "-demo", "--version"]
+    let expected = RunnerOptions {
+        theme: .Some("ember"), config_path: .Some("./a=b"),
+        command: .Some("-demo"), command_args: ["--version"],
+    }
+    assert parse_runner_args(args) == .Run { options: expected }
+}
+
+test "runner_contract RUN-ARGS@1 help and version short-circuit global parsing" {
+    assert parse_runner_args(["-h"]) == .Help
+    assert parse_runner_args(["--theme", "ember", "--help", "bad"]) == .Help
+    assert parse_runner_args(["-V"]) == .Version
+    assert parse_runner_args(["--version", "--bad"]) == .Version
+}
+
+priv fn tool() -> Runner {
+    Runner {
+        name: "tool", version: "1.2.3",
+        commands: [
+            CommandSpec { name: "run", about: "Run the tool" },
+            CommandSpec { name: "doctor", about: "Check setup" },
+        ],
+    }
+}
+
+test "runner_contract RUN-ARGS@1 RUN-CALL@2 both launch paths default to the first command" {
+    let calls: Vec<RunnerOptions> = []
+    let runner = tool()
+    let expected = RunnerOptions { command: .Some("run") }
+    let result = runner.launch_with_args([], true) { options =>
+        calls.push(options.clone())
+        .Exit { code: 0, stdout: "ok" }
+    }
+    assert result == .Exit { code: 0, stdout: "ok" }
+    let direct = runner.launch_with(RunnerOptions {}, true) { options =>
+        calls.push(options.clone())
+        .Exit { code: 0, stdout: "ok" }
+    }
+    assert direct == result
+    assert calls.len() == 2 && calls[0] == expected && calls[1] == expected
+}
+
+priv fn reject_args(runner: Runner, args: Vec<str>, expected: RunnerError) {
+    let calls: u64 = 0
+    let result = runner.launch_with_args(args, true) { _options =>
+        calls += 1
+        .Exit { code: 0, stdout: "" }
+    }
+    assert result == .Error { error: expected.clone() }
+    assert calls == 0
+}
+
+priv fn reject_options(runner: Runner, move options: RunnerOptions, expected: RunnerError) {
+    let calls: u64 = 0
+    let result = runner.launch_with(move options, true) { _options =>
+        calls += 1
+        .Exit { code: 0, stdout: "" }
+    }
+    assert result == .Error { error: expected.clone() }
+    assert calls == 0
+}
+
+test "runner_contract RUN-CALL@2 rejects bad globals and unavailable commands before dispatch" {
+    let runner = tool()
+    reject_args(runner, ["--theme"], .MissingValue { flag: "--theme" })
+    reject_args(runner, ["--config"], .MissingValue { flag: "--config" })
+    reject_args(runner, ["--bad", "run"], .UnknownGlobal { flag: "--bad" })
+    reject_args(runner, ["-z"], .UnknownGlobal { flag: "-z" })
+    reject_args(runner, ["missing"], .UnknownCommand { name: "missing" })
+    reject_options(runner, RunnerOptions { command: .Some("missing") }, .UnknownCommand { name: "missing" })
+    let empty = Runner { name: "empty", version: "1", commands: [] }
+    reject_args(empty, [], .NoCommand)
+    reject_options(empty, RunnerOptions {}, .NoCommand)
+}
+
+priv fn record_call(mut calls: Vec<RunnerOptions>, options: RunnerOptions, fail_handler: bool) -> RunnerResult {
+    calls.push(options.clone())
+    if fail_handler { return .Error { error: .Consumer { message: "cannot run" } } }
+    .Exit { code: 37, stdout: "done\n" }
+}
+
+test "runner_contract RUN-CALL@2 preserves options and propagates handler exit and error" {
+    let runner = tool()
+    let args: Vec<str> = [
+        "--config", "./my cfg/🌐.toml", "--theme=ember", "--no-tui", "doctor",
+        "--help", "--", "--unknown", "", "two words",
+    ]
+    let expected = RunnerOptions {
+        command: .Some("doctor"), config_path: .Some("./my cfg/🌐.toml"),
+        theme: .Some("ember"), mode: .Plain,
+        command_args: ["--help", "--", "--unknown", "", "two words"],
+    }
+    for i in 0..2 {
+        let calls: Vec<RunnerOptions> = []
+        let parsed = runner.launch_with_args(args, true) { options =>
+            record_call(mut calls, options, i == 1)
+        }
+        assert calls.len() == 1 && calls[0] == expected
+        let direct = runner.launch_with(expected.clone(), true) { options =>
+            record_call(mut calls, options, i == 1)
+        }
+        assert calls.len() == 2 && calls[1] == expected
+        assert direct == parsed
+        if i == 0 {
+            assert parsed == .Exit { code: 37, stdout: "done\n" }
+        } else {
+            assert parsed == .Error { error: .Consumer { message: "cannot run" } }
+        }
+    }
+}
+
+priv struct RunnerTrace {
+    calls: u64 = 0,
+    entries: u64 = 0,
+}
+
+priv fn enter_terminal(mut trace: RunnerTrace) {
+    trace.entries += 1
+}
+
+priv fn simulate_run(mut trace: RunnerTrace, options: RunnerOptions) -> RunnerResult {
+    trace.calls += 1
+    if options.mode == .Tui { enter_terminal(mut trace) }
+    .Exit { code: 0, stdout: "ok\n" }
+}
+
+test "runner_contract RUN-PLAIN@1 redirects both entry paths and honors explicit plain mode" {
+    let trace = RunnerTrace {}
+    let runner = tool()
+    let ok = RunnerResult.Exit { code: 0, stdout: "ok\n" }
+    let piped = runner.launch_with_args([], false) { opts => simulate_run(mut trace, opts) }
+    assert piped == ok && trace.entries == 0 && trace.calls == 1
+    let direct = runner.launch_with(RunnerOptions {}, false) { opts => simulate_run(mut trace, opts) }
+    assert direct == ok && trace.entries == 0 && trace.calls == 2
+    let plain = runner.launch_with_args(["--no-tui"], true) { opts => simulate_run(mut trace, opts) }
+    assert plain == ok && trace.entries == 0 && trace.calls == 3
+    let tui = runner.launch_with_args([], true) { opts => simulate_run(mut trace, opts) }
+    assert tui == ok && trace.entries == 1 && trace.calls == 4
+}
+
+test "runner_contract RUN-PLAIN@1 returns help and version without dispatch on a simulated tty" {
+    let trace = RunnerTrace {}
+    let runner = tool()
+    let version = runner.launch_with_args(["-V"], true) { opts => simulate_run(mut trace, opts) }
+    assert version == .Exit { code: 0, stdout: "tool 1.2.3\n" }
+    let help = runner.launch_with_args(["-h"], true) { opts => simulate_run(mut trace, opts) }
+    let flags = "  --help\n  --version\n  --theme <name>\n  --no-tui\n  --config <path>\n"
+    let commands = "  run              Run the tool\n  doctor           Check setup\n"
+    assert help == .Exit { code: 0, stdout: "tool 1.2.3\n\nGlobal flags:\n$flags\nCommands:\n$commands" }
+    assert trace.calls == 0 && trace.entries == 0
+}
+
+test "runner_contract RUN-ARGS@1 RUN-CALL@2 RUN-PLAIN@1 real process pipes and status" {
+    provide { std.sys.SystemProcess } {
+        let cmd = std.sys.command("python3")
+        std.sys.arg(mut cmd, "tests/runner_probe.py")
+        std.sys.timeout(mut cmd, 300_000_000_000)
+        let result = std.sys.Process.run_status(cmd)?
+        assert !result.timed_out
+        assert result.status == .Code { code: 0 }
+        assert result.stdout.contains("runner pipes ok\n")
+    }
+}

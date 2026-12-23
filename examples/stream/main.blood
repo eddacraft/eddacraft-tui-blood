@@ -1,0 +1,115 @@
+namespace stream
+
+priv struct Log {
+    feed: eddatui.Pretext,
+    fresh: bool,
+    cols: u64 = 60,
+    rows: u64 = 9,
+    left: bool = false,
+}
+
+priv fn viewing(_log: Log) -> bool { false }
+
+priv fn update(mut log: Log, move event: eddatui.ScreenEvent) {
+    match move event {
+        .Resize { cols, rows } => {
+            log.cols = cols.to_u64()
+            log.rows = rows.to_u64()
+        },
+        .Key { action } => { if action == .Left { log.left = true } },
+        .Tick { now_ns } => {
+            let first = "06:00  Leaving the harbour under a clear sky."
+            let second = "\n06:15  A pod of dolphins off the bow!"
+            let theme = eddatui.Theme {}
+            let departure = terminal.style_fg(theme.fg)
+            let sighting = terminal.style_fg(theme.success)
+            if log.fresh {
+                // Reconstruct the entire styled input from the schedule, even on idle ticks.
+                let text = eddatui.PreparedText.new(first, .Unicode, departure)
+                if now_ns >= 900_000_000_000 { text.append(second, sighting) }
+                log.feed = eddatui.Pretext.new(move text)
+            } else {
+                if now_ns == 0 { log.feed.append(first, departure) }
+                if now_ns == 900_000_000_000 { log.feed.append(second, sighting) }
+            }
+            let pane = terminal.rect(0, 1, log.cols, log.rows - 2)
+            // Leave a one-cell gutter between the text and the 14-column instrument.
+            let x = if log.left { 0u64 } else { log.cols - 15 }
+            let panel = eddatui.Exclusion.rect(x, 0, 15, 3)
+            let overflow = log.feed.prepare(pane, [panel], .Unicode)
+            assert overflow is .None
+        },
+        _ => {},
+    }
+}
+
+priv fn paint(log: Log, mut grid: terminal.Grid, _now_ns: u64) -> str {
+    let theme = eddatui.Theme {}
+    let area = eddatui.render_shell(mut grid, "Kestrel", "Ship's log", theme, .Branded, .TrueColor)
+    let style = terminal.style_full(theme.bg, theme.info, terminal.ATTR_BOLD)
+    let x = if log.left { 0u64 } else { area.cols - 14 }
+    let _ = terminal.put_str(mut grid, x, area.top, "+------------+", style)
+    let _ = terminal.put_str(mut grid, x, area.top + 1, "| WIND  8 kn |", style)
+    let _ = terminal.put_str(mut grid, x, area.top + 2, "+------------+", style)
+    let painted = log.feed.paint(mut grid, terminal.rect(0, area.top, area.cols, area.rows))
+    assert painted
+    "log"
+}
+
+priv struct Sample {
+    frame: eddatui.Frame,
+    measurements: u64,
+    passes: u64,
+    elapsed_ns: u64,
+}
+
+priv fn replay(fresh: bool) -> Vec<Sample> {
+    let feed = eddatui.Pretext.new(eddatui.PreparedText.new(""))
+    let screen = eddatui.Screen.new(Log { feed, fresh }, viewing, update)
+    let grid = terminal.new_grid(screen.state.cols, screen.state.rows)
+    let frames = Vec.new<Sample>()
+    for i: u64 in 0..6 {
+        // Fresh mode replaces the view, so both counters restart at zero.
+        let queries = if fresh { 0u64 } else { screen.state.feed.measurements() }
+        let layouts = if fresh { 0u64 } else { screen.state.feed.passes() }
+        let start = std.perf.now_ns()
+        if i == 3 {
+            screen.input(.Key { code: terminal.KEY_LEFT, kind: terminal.KEY_PRESS, mods: 0 }, b"")
+        }
+        if i == 4 || i == 5 {
+            let cols = if i == 4 { 36u32 } else { 60u32 }
+            let rows = if i == 4 { 8u32 } else { 9u32 }
+            screen.input(.Resize { cols, rows, width: 0, height: 0, inband: true }, b"")
+            terminal.resize(mut grid, screen.state.cols, screen.state.rows)
+        }
+        screen.tick(i * 450_000_000_000)
+        let focus = screen.draw(mut grid, paint)
+        let elapsed_ns = std.perf.now_ns() - start
+        frames.push(Sample {
+            elapsed_ns,
+            frame: eddatui.capture(grid, focus),
+            measurements: screen.state.feed.measurements() - queries,
+            passes: screen.state.feed.passes() - layouts,
+        })
+    }
+    frames
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let names: Vec<str> = ["cold", "warm", "append", "move", "shrink", "expand"]
+    if std.sys.Env.var("STREAM_BENCH") == .Some("1") {
+        benchmark(names)?
+        return
+    }
+    let samples = replay(false)
+    for i: u64 in 0..samples.len() {
+        let sample = samples[i]
+        let frame = sample.frame
+        let label = names[i]
+        let work = "width queries ${sample.measurements}  |  layouts ${sample.passes}"
+        std.sys.Stdio.write_out("\n# ${i}  ${label}  ${frame.cols}x${frame.rows}  |  ${work}\n")?
+        for y: u64 in 0..frame.rows {
+            std.sys.Stdio.write_out("${frame.row(y)}\n")?
+        }
+    }
+}
