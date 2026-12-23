@@ -1,0 +1,113 @@
+namespace eddatui
+
+pub struct PaletteCommand {
+    pub id: str,
+    pub label: str,
+    pub disabled: bool = false,
+}
+
+priv struct FormOverlay {
+    form: Form,
+    return_to: str,
+    width: u16,
+    height: u16,
+    palette: bool = false,
+    commands: Vec<PaletteCommand> = [],
+    matches: Vec<u64> = [],
+    highlight: u64 = 0,
+}
+
+pub struct OverlayStack {
+    pub base: Form,
+    priv layers: Vec<FormOverlay> = [],
+}
+
+pub fn OverlayStack.new(move base: Form) -> OverlayStack { OverlayStack { base } }
+
+pub fn OverlayStack.depth(stack: OverlayStack) -> u64 { stack.layers.len() }
+
+pub fn OverlayStack.modal(mut stack: OverlayStack, move form: Form, width: u16, height: u16) {
+    let return_to = stack.focus()
+    stack.layers.push(FormOverlay { form, width, height, return_to })
+}
+
+pub fn OverlayStack.palette(
+    mut stack: OverlayStack, move id: str, move title: str, move commands: Vec<PaletteCommand>,
+    width: u16, height: u16,
+) {
+    let form = Form.new(move title)
+    form.input(move id, "/", "")
+    let layer = FormOverlay { form, width, height, palette: true, commands, return_to: stack.focus() }
+    filter_commands(mut layer)
+    stack.layers.push(move layer)
+}
+
+pub fn OverlayStack.focus(stack: OverlayStack) -> str {
+    let n = stack.depth()
+    if n == 0 { stack.base.focus() } else { stack.layers[n - 1].form.focus() }
+}
+
+pub fn OverlayStack.editing(stack: OverlayStack) -> bool {
+    let n = stack.depth()
+    if n == 0 { stack.base.editing() } else { stack.layers[n - 1].form.editing() }
+}
+
+pub fn OverlayStack.value(stack: OverlayStack, level: u64, id: str) -> str {
+    if level == 0 { return stack.base.value(id) }
+    if level > stack.depth() { return "" }
+    stack.layers[level - 1].form.value(id)
+}
+
+priv fn form_overlay_area(layer: FormOverlay, area: ui.tokens.Area) -> ui.tokens.Area {
+    let w = std.num.min(layer.width, area.w).to_u64()
+    let h = std.num.min(layer.height, area.h).to_u64()
+    let x = area.x.to_u64() + (area.w.to_u64() - w) / 2
+    let y = area.y.to_u64() + (area.h.to_u64() - h) / 2
+    terminal.rect(x, y, w, h)
+}
+
+pub fn OverlayStack.draw(
+    stack: OverlayStack, mut grid: terminal.Grid, area: ui.tokens.Area,
+    theme: Theme = Theme {}, depth: ColourDepth = .TrueColor,
+) -> str {
+    let bounds = area.intersect(terminal.rect(0, 0, grid.cols, grid.rows))
+    let n = stack.depth()
+    paint_form(stack.base, mut grid, bounds, theme, depth, n == 0)
+    for i: u64 in 0..n {
+        let pane = form_overlay_area(stack.layers[i], bounds)
+        if stack.layers[i].palette {
+            paint_palette(stack.layers[i], mut grid, pane, theme, depth, i + 1 == n)
+        } else {
+            paint_form(stack.layers[i].form, mut grid, pane, theme, depth, i + 1 == n)
+        }
+    }
+    stack.focus()
+}
+
+priv fn restore_focus(mut form: Form, id: str) {
+    for i: u64 in 0..form.controls.len() {
+        if form.controls[i].id == id && eligible(form.controls[i]) {
+            form.current = i
+            return
+        }
+    }
+}
+
+pub fn OverlayStack.handle(mut stack: OverlayStack, move event: ScreenEvent, area: ui.tokens.Area) -> FormAction {
+    let n = stack.depth()
+    if n == 0 { return stack.base.handle(move event, area) }
+    let i = n - 1
+    let bounds = form_overlay_area(stack.layers[i], area)
+    let result = if stack.layers[i].palette {
+        palette_event(mut stack.layers[i], move event, bounds)
+    } else {
+        stack.layers[i].form.handle(move event, bounds)
+    }
+    if result != .None {
+        let return_to = stack.layers[i].return_to.clone()
+        stack.layers.truncate(i)
+        if i == 0 { restore_focus(mut stack.base, return_to) }
+        else { restore_focus(mut stack.layers[i - 1].form, return_to) }
+    }
+    result
+}

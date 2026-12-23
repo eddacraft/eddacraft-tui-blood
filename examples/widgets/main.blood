@@ -1,0 +1,48 @@
+namespace widgets
+
+/// Compose four independent panes using only the public package interfaces.
+priv fn dashboard() -> eddatui.Frame {
+    let grid = terminal.new_grid(96, 9)
+    let theme = eddatui.Theme {}
+    let profile = eddatui.Form.new("Settings")
+    profile.input("name", "Name", "Kim")
+    profile.confirm("save", "Save?")
+    let stack = eddatui.OverlayStack.new(move profile)
+    let focus = stack.draw(mut grid, terminal.rect(0, 0, 56, 9))
+
+    let table = eddatui.data_table(["Task", "Owner"])
+    let _ = table.replace([eddatui.TableRow { id: "a", cells: ["Review", "Kim"] }])
+    let _ = table.draw(mut grid, terminal.rect(58, 0, 38, 3), theme, .TrueColor)
+
+    let tree = eddatui.tree()
+    let _ = tree.replace([
+        eddatui.TreeNode { id: "r", label: "Overview" },
+        eddatui.TreeNode { id: "t", label: "Tasks", depth: 1 },
+    ])
+    let _ = tree.expand("r")
+    let _ = tree.draw(mut grid, terminal.rect(58, 3, 38, 3), theme, .TrueColor)
+
+    let panel = eddatui.log_panel()
+    let _ = panel.append(eddatui.LogEntry { id: "1", level: .Info, message: "Ready" })
+    let _ = panel.draw(mut grid, terminal.rect(58, 6, 38, 3), theme, .TrueColor)
+    eddatui.capture(grid, focus)
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let frame = dashboard()
+    for y: u64 in 0..frame.rows {
+        std.sys.Stdio.write_out(frame.row(y))?
+        std.sys.Stdio.write_out("\n")?
+    }
+}
+
+test "form_focus data_navigation compose public widgets in another package" {
+    let frame = dashboard()
+    assert frame.focus == "name"
+    assert frame.row(1).contains("Name Kim")
+    assert frame.row(1).contains("Review             Kim")
+    assert frame.row(3).contains("▼ Overview")
+    assert frame.row(4).contains("· Tasks")
+    assert frame.row(6).contains("[ i ]    Ready")
+    assert frame.row(7).contains("Shift-Tab previous  Esc cancel")
+}

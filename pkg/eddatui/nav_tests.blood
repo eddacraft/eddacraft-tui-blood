@@ -1,0 +1,252 @@
+namespace eddatui
+
+test "data_navigation NAV-SORT@1 keeps the selected record through sorting and replacement" {
+    let table = data_table(["Name", "Team"])
+    let a = TableRow { id: "a", cells: ["Anne", "red"] }
+    let b = TableRow { id: "b", cells: ["Bo", "blue"] }
+    let c = TableRow { id: "c", cells: ["Cy", "red"] }
+    assert table.replace([c.clone(), b.clone(), a.clone()])
+    table.select(2)
+    assert table.sort(1, .Asc)
+    assert table.id_at(0) == .Some("b") && table.id_at(1) == .Some("c") && table.id_at(2) == .Some("a")
+    assert table.sort(1, .Desc)
+    assert table.id_at(0) == .Some("c") && table.id_at(1) == .Some("a") && table.id_at(2) == .Some("b")
+    assert table.selected_id() == .Some("a")
+    let d = TableRow { id: "d", cells: ["Di", "rose"] }
+    assert table.replace([d.clone(), c.clone(), b.clone(), a.clone()])
+    assert table.selected_id() == .Some("a") && table.id_at(2) == .Some("a")
+    table.move_down()
+    let grid = terminal.new_grid(20, 3)
+    assert table.draw(mut grid, terminal.rect(0, 0, 20, 3), Theme {}, .TrueColor) == 2
+    let frame = capture(grid, "")
+    assert frame.row(0) == "Name      Team ▼"
+    assert frame.row(1) == "Anne      red" && frame.row(2) == "Bo        blue"
+    assert frame.cells[40].style.bg == Theme {}.accent
+    terminal.clear(mut grid)
+    assert table.draw(mut grid, terminal.rect(0, 0, 20, 2), Theme {}, .TrueColor) == 1
+    assert capture(grid, "").row(1) == "Bo        blue"
+    table.move_up()
+    assert table.replace([d, c, b])
+    assert table.selected_id() == .Some("b")
+    assert table.replace([])
+    assert table.selected_id() is .None && table.id_at(0) is .None
+    assert table.draw(mut grid, terminal.rect(0, 0, 20, 3), Theme {}, .TrueColor) == 0
+}
+
+test "data_navigation NAV-TREE@2 reconciles visible IDs and hidden selection in preorder" {
+    let tree = tree()
+    let root = TreeNode { id: "r", label: "root" }
+    let a = TreeNode { id: "a", label: "same", depth: 1 }
+    let b = TreeNode { id: "b", label: "same", depth: 1 }
+    let c = TreeNode { id: "c", label: "child", depth: 2 }
+    let last = TreeNode { id: "z", label: "other" }
+    assert tree.replace([root.clone(), b.clone(), c.clone(), last.clone()])
+    assert tree.visible_count() == 2 && tree.id_at(0) == .Some("r") && tree.id_at(1) == .Some("z")
+    assert tree.expand("r") && tree.expand("b")
+    tree.move_down()
+    assert tree.selected_id() == .Some("b")
+    assert tree.replace([root.clone(), a.clone(), b.clone(), c.clone(), last.clone()])
+    assert tree.selected_id() == .Some("b") && tree.visible_count() == 5
+    assert tree.id_at(0) == .Some("r") && tree.id_at(1) == .Some("a")
+    assert tree.id_at(2) == .Some("b") && tree.id_at(3) == .Some("c") && tree.id_at(4) == .Some("z")
+    let grid = terminal.new_grid(16, 5)
+    assert tree.draw(mut grid, terminal.rect(0, 0, 16, 5), Theme {}, .TrueColor) == 5
+    let frame = capture(grid, "")
+    assert frame.row(0) == "▼ root" && frame.row(1) == "  · same"
+    assert frame.row(2) == "  ▼ same" && frame.row(3) == "    · child"
+    assert frame.cells[36].style.bg == Theme {}.accent && frame.cells[20].style.bg != Theme {}.accent
+    tree.move_down()
+    assert tree.selected_id() == .Some("c")
+    assert tree.collapse("r")
+    assert tree.selected_id() == .Some("r") && tree.id_at(1) == .Some("z") && tree.id_at(2) is .None
+    assert tree.expand("r") && tree.visible_count() == 5
+    tree.select(2)
+    assert tree.replace([root, a, last])
+    assert tree.selected_id() == .Some("z")
+    tree.move_up()
+    assert tree.selected_id() == .Some("a")
+}
+
+test "data_navigation NAV-TREE@2 expands and collapses ten thousand levels without recursion" {
+    let tree = tree()
+    let chain = Vec.new<TreeNode>()
+    for i: u64 in 0..10000 { chain.push(TreeNode { id: "n$i", label: "node", depth: i }) }
+    assert tree.replace(move chain)
+    tree.expand_all()
+    assert tree.visible_count() == 10000 && tree.id_at(9999) == .Some("n9999")
+    tree.select(9999)
+    assert tree.collapse("n0")
+    assert tree.visible_count() == 1 && tree.selected_id() == .Some("n0")
+}
+
+test "data_navigation NAV-LOG@1 combines search and severity with wrapping and explicit tail intent" {
+    let logs = log_panel()
+    let a = LogEntry { id: "a", level: .Info, message: "A" }
+    let b = LogEntry { id: "b", level: .Warn, message: "one Hit", timestamp: "12", source: "db" }
+    let c = LogEntry { id: "c", level: .Info, message: "hit" }
+    let d = LogEntry { id: "d", level: .Error, message: "HIT twice hit" }
+    assert logs.replace([a.clone(), b.clone(), c.clone(), d.clone()])
+    logs.jump_to_bottom()
+    logs.scroll_up()
+    assert logs.selected_id() == .Some("c") && !logs.following()
+    let e = LogEntry { id: "e", level: .Debug, message: "E" }
+    assert logs.append(e.clone())
+    assert logs.selected_id() == .Some("c")
+    let early = LogEntry { id: "0", level: .Debug, message: "before" }
+    assert logs.replace([early, a, b, c, d, e])
+    assert logs.id_at(3) == .Some("c") && logs.selected_id() == .Some("c")
+    logs.toggle_level(.Info)
+    logs.set_search(" hit ")
+    assert logs.visible_count() == 2 && logs.id_at(0) == .Some("b") && logs.id_at(1) == .Some("d")
+    assert logs.selected_id() == .Some("b") && !logs.following()
+    let grid = terminal.new_grid(36, 4)
+    assert logs.draw(mut grid, terminal.rect(0, 0, 36, 4), Theme {}, .TrueColor) == 2
+    let frame = capture(grid, "")
+    assert frame.row(0) == "[ WARN ] 12 db - one Hit"
+    assert frame.row(1) == "[ ERR ]  HIT twice hit"
+    assert frame.cells[0].style.bg == Theme {}.accent
+    assert !terminal.attr_has(frame.cells[20].style.attr, terminal.ATTR_UNDERLINE)
+    for x in [21u64, 22, 23, 45, 46, 47, 55, 56, 57] {
+        assert terminal.attr_has(frame.cells[x].style.attr, terminal.ATTR_UNDERLINE)
+    }
+    assert logs.prev_match() && logs.selected_id() == .Some("d")
+    terminal.clear(mut grid)
+    assert logs.draw(mut grid, terminal.rect(0, 0, 36, 1), Theme {}, .TrueColor) == 1
+    assert capture(grid, "").row(0) == frame.row(1)
+    assert logs.next_match() && logs.selected_id() == .Some("b")
+    logs.set_search("absent")
+    assert !logs.next_match() && !logs.prev_match() && logs.selected_id() is .None
+    logs.set_search("db")
+    assert logs.visible_count() == 1 && logs.selected_id() == .Some("b")
+    assert logs.append(LogEntry { id: "f", level: .Warn, message: "db" })
+    assert logs.selected_id() == .Some("b") && !logs.following()
+    logs.set_search("")
+    logs.toggle_level(.Info)
+    assert logs.visible_count() == 7 && logs.selected_id() == .Some("b")
+    logs.jump_to_bottom()
+    assert logs.selected_id() == .Some("f") && logs.following()
+    assert logs.append(LogEntry { id: "g", level: .Info, message: "new" })
+    assert logs.following() && logs.selected_id() == .Some("g")
+}
+
+priv fn nav_grid() -> terminal.Grid {
+    let grid = terminal.new_grid(18, 6)
+    let style = terminal.style_fg(.Default)
+    for y: u64 in 0..6 {
+        let _ = terminal.put_str(mut grid, 0, y, "|                |", style)
+    }
+    let _ = terminal.put_str(mut grid, 0, 0, "|---- above -----|", style)
+    let _ = terminal.put_str(mut grid, 0, 5, "|---- below -----|", style)
+    grid
+}
+
+priv fn check_nav_grid(grid: terminal.Grid, first: str, last: str, header: bool) {
+    let frame = capture(grid, "")
+    assert frame.row(0) == "|---- above -----|" && frame.row(5) == "|---- below -----|"
+    for y: u64 in 1..5 {
+        assert frame.cells[y * 18].text == "|" && frame.cells[y * 18 + 17].text == "|"
+    }
+    let top = if header { 2u64 } else { 1u64 }
+    assert frame.row(top) == "|$first|"
+    assert frame.row(top + 2) == "|$last|"
+    if !header { assert frame.row(4) == "|                |" }
+}
+
+test "data_navigation NAV-WORK@1 paints only the requested body for ten thousand rows on each surface" {
+    let table = data_table(["Name"])
+    let tree = tree()
+    let logs = log_panel()
+    let rows = Vec.new<TableRow>()
+    let nodes = Vec.new<TreeNode>()
+    for i: u64 in 0..10000 {
+        rows.push(TableRow { id: "$i", cells: ["row$i............"] })
+        nodes.push(TreeNode { id: "$i", label: "row$i............" })
+        assert logs.append(LogEntry { id: "$i", level: .Info, message: "row$i............" })
+    }
+    assert table.replace(move rows) && tree.replace(move nodes)
+    assert table.visible_count() == 10000 && tree.visible_count() == 10000 && logs.visible_count() == 10000
+    let body = terminal.rect(1, 1, 16, 3)
+    for (cursor, first, last) in [(0u64, "row0", "row2"), (5002u64, "row5000", "row5002"), (9999u64, "row9997", "row9999")] {
+        table.select(cursor)
+        tree.select(cursor)
+        logs.select(cursor)
+        let tg = nav_grid()
+        let tr = nav_grid()
+        let lg = nav_grid()
+        assert table.draw(mut tg, terminal.rect(1, 1, 16, 4), Theme {}, .TrueColor) == 3
+        assert tree.draw(mut tr, body, Theme {}, .TrueColor) == 3
+        assert logs.draw(mut lg, body, Theme {}, .TrueColor) == 3
+        let dots = if cursor == 0 { "............" } else { "........." }
+        let tree_dots = if cursor == 0 { ".........." } else { "......." }
+        let log_dots = if cursor == 0 { "..." } else { "" }
+        check_nav_grid(tg, "$first$dots", "$last$dots", true)
+        check_nav_grid(tr, "· $first$tree_dots", "· $last$tree_dots", false)
+        check_nav_grid(lg, "[ i ]    $first$log_dots", "[ i ]    $last$log_dots", false)
+    }
+    let empty = terminal.rect(1, 1, 16, 0)
+    let grid = nav_grid()
+    let before = capture(grid, "")
+    assert table.draw(mut grid, empty, Theme {}, .TrueColor) == 0
+    assert tree.draw(mut grid, empty, Theme {}, .TrueColor) == 0
+    assert logs.draw(mut grid, empty, Theme {}, .TrueColor) == 0
+    assert capture(grid, "") == before
+    assert table.draw(mut grid, terminal.rect(1, 1, 16, 1), Theme {}, .TrueColor) == 0
+    assert capture(grid, "").row(2) == before.row(2)
+}
+
+test "data_navigation NAV-WORK@1 redraws clipped rows without disturbing crossing wide glyphs" {
+    let table = data_table(["Title"])
+    let tree = tree()
+    let logs = log_panel()
+    assert table.replace([TableRow { id: "1", cells: ["abcdefghijklmnop"] }])
+    assert tree.replace([TreeNode { id: "1", label: "abcdefghijklmnop" }])
+    assert logs.append(LogEntry { id: "1", level: .Info, message: "abcdefghijklmnop" })
+    let grid = terminal.new_grid(18, 3)
+    let style = terminal.style_fg(Theme {}.error)
+    for y: u64 in 0..3 {
+        let _ = terminal.put_str(mut grid, 0, y, "界............界!!", style)
+    }
+    let before = capture(grid, "")
+    let clip = terminal.rect(1, 1, 14, 1)
+    terminal.push_clip(mut grid, clip)
+    let body = terminal.rect(0, 1, 16, 1)
+    let all = terminal.rect(0, 0, 16, 3)
+    assert table.draw(mut grid, all, Theme {}, .TrueColor) == 1
+    assert capture(grid, "").row(1) == "界cdefghijklmn界!!"
+    assert tree.draw(mut grid, body, Theme {}, .TrueColor) == 1
+    assert capture(grid, "").row(1) == "界abcdefghijkl界!!"
+    assert logs.draw(mut grid, body, Theme {}, .TrueColor) == 1
+    assert capture(grid, "").row(1) == "界i ]    abcde界!!"
+    assert table.replace([TableRow { id: "1", cells: ["abc"] }])
+    assert table.draw(mut grid, all, Theme {}, .TrueColor) == 1
+    assert capture(grid, "").row(1) == "界c           界!!"
+    assert tree.replace([])
+    assert tree.draw(mut grid, body, Theme {}, .TrueColor) == 0
+    assert terminal.clip_rect(grid) == clip
+    terminal.pop_clip(mut grid)
+    let after = capture(grid, "")
+    assert after.row(1) == "界            界!!"
+    for i: u64 in 0..after.cells.len() {
+        if i < 20 || i >= 32 { assert before.cells[i] == after.cells[i] }
+    }
+}
+
+test "data_navigation NAV-LOG@1 highlights whole matching clusters within individual fields" {
+    let logs = log_panel()
+    assert logs.append(LogEntry { id: "1", level: .Info, timestamp: "x", source: "y", message: "x y" })
+    assert logs.append(LogEntry { id: "2", level: .Info, message: "界e\u{301}\u{301}z" })
+    let grid = terminal.new_grid(24, 1)
+    let pane = terminal.rect(0, 0, 24, 1)
+    logs.set_search("x y")
+    assert logs.draw(mut grid, pane, Theme {}, .TrueColor) == 1
+    let frame = capture(grid, "")
+    assert frame.row(0) == "[ i ]    x y - x y"
+    assert !terminal.attr_has(frame.cells[9].style.attr, terminal.ATTR_UNDERLINE)
+    assert terminal.attr_has(frame.cells[15].style.attr, terminal.ATTR_UNDERLINE)
+    logs.set_search("\u{301}")
+    assert logs.draw(mut grid, pane, Theme {}, .TrueColor) == 1
+    let combined = capture(grid, "")
+    assert combined.row(0) == "[ i ]    界e\u{301}\u{301}z"
+    assert terminal.attr_has(combined.cells[11].style.attr, terminal.ATTR_UNDERLINE)
+    assert !terminal.attr_has(combined.cells[12].style.attr, terminal.ATTR_UNDERLINE)
+}

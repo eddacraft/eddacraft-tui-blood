@@ -60,9 +60,9 @@ the underlying toolkit already provides a primitive.
 | JSON graph validation, binding and sanitisation | SPEC-001, SPEC-002 | [Partial](../pkg/eddatui/spec_tests.blood). Three templates validated. [Binding tests](../pkg/eddatui/spec_walk_tests.blood) cover sanitisation and traversal limits. Catalogue rendering remains open. |
 | Custom components, responsive catalogue and charts | SPEC-003, SPEC-004 | [Partial](../examples/weather/weather_tests.blood). External renderer and four built-ins. Full catalogue and chart coverage remain open. |
 | Graph layout, selection, viewport and graph changes | FLOW-001, FLOW-002, FLOW-003 | Missing. [Geometry](../docs/flow.md) and [wrapped label](../docs/feasibility.md) probes only. |
-| Forms, wrappers, modals and overlays | KIT-001 | Missing |
+| Forms, wrappers, modals and overlays | KIT-001 | [Partial](../docs/forms.md). Focus, modal and palette traces on the headless grid. Live input unverified. |
 | Multiline editor and protected context | KIT-002 | Missing |
-| Data tables, trees and searchable logs | KIT-003 | Missing |
+| Data tables, trees and searchable logs | KIT-003 | [Partial](../docs/navigation.md). Stable selections, search and bounded painting on 10,000 rows. Live scrolling unverified. |
 | Toasts and stacked notifications | KIT-004 | Missing |
 | Spinners, animations and parallel progress | KIT-005 | Missing |
 | Large text banners | MEDIA-001 | [Partial](../docs/banner.md). Two block sizes and plain fallback. Limited glyph repertoire. |

@@ -1,0 +1,144 @@
+namespace eddatui
+
+priv fn account_form() -> Form {
+    let form = Form.new("Account")
+    form.input("name", "Name", "")
+    form.divider()
+    form.select("plan", "Plan", ["Free", "Team"])
+    form.confirm("save", "Save?")
+    form
+}
+
+priv struct FormTrace {
+    form: Form,
+    actions: Vec<FormAction> = [],
+}
+
+priv fn form_edits(s: FormTrace) -> bool { s.form.editing() }
+
+priv fn form_dispatch(mut s: FormTrace, move ev: ScreenEvent) {
+    let action = s.form.handle(move ev)
+    if action != .None { s.actions.push(move action) }
+}
+
+priv fn form_press(mut screen: Screen<FormTrace>, code: u32, mods: u8 = 0, kind: u8 = terminal.KEY_PRESS) {
+    screen.input(.Key { code, mods, kind }, b"")
+}
+
+test "form_focus FORM-FOCUS@1 screen entry, wrap, skip and single actions" {
+    let screen = Screen.new(FormTrace { form: account_form() }, form_edits, form_dispatch)
+    assert screen.state.form.focus() == "name"
+    form_press(mut screen, 'q')
+    form_press(mut screen, ' ')
+    screen.input(.Paste { span: std.bytes.Span { off: 0, len: 3 } }, b"Bob")
+    assert screen.state.form.value("name") == "q Bob"
+    form_press(mut screen, terminal.KEY_TAB, terminal.MOD_SHIFT)
+    assert screen.state.form.focus() == "save"
+    form_press(mut screen, terminal.KEY_TAB)
+    assert screen.state.form.focus() == "name"
+    form_press(mut screen, terminal.KEY_TAB)
+    assert screen.state.form.focus() == "plan"
+    form_press(mut screen, terminal.KEY_DOWN)
+    assert screen.state.form.value("plan") == "Team"
+    screen.state.form.set_available("plan", .Hidden)
+    assert screen.state.form.focus() == "save"
+    form_press(mut screen, ' ')
+    form_press(mut screen, terminal.KEY_ENTER)
+    form_press(mut screen, terminal.KEY_ENTER, 0, terminal.KEY_RELEASE)
+    form_press(mut screen, terminal.KEY_ESCAPE)
+    screen.state.form.set_available("save", .Disabled)
+    assert screen.state.form.focus() == "name"
+    form_press(mut screen, terminal.KEY_TAB)
+    assert screen.state.form.focus() == "name"
+    screen.state.form.set_available("name", .Disabled)
+    assert screen.state.form.focus() == ""
+    form_press(mut screen, terminal.KEY_TAB)
+    form_press(mut screen, terminal.KEY_ENTER)
+    screen.input(.Paste { span: std.bytes.Span { off: 0, len: 1 } }, b"x")
+    assert screen.state.form.value("name") == "q Bob"
+    assert screen.state.form.value("plan") == "Team"
+    let expected: Vec<FormAction> = [.Confirmed { id: "save", yes: false }, .Cancelled]
+    assert screen.state.actions == expected
+}
+
+priv fn form_frame(form: Form, area: ui.tokens.Area) -> Frame {
+    let grid = terminal.new_grid(64, 10)
+    let mark = terminal.style_fg(terminal.ansi(2))
+    terminal.fill_rect(mut grid, terminal.rect(0, 0, 64, 10), std.text.Char('#'), mark)
+    let focus = form.draw(mut grid, area)
+    let frame = capture(grid, focus)
+    for y: u64 in 0..grid.rows {
+        for x: u64 in 0..grid.cols {
+            if !area.contains(x, y) {
+                assert frame.cells[y * grid.cols + x].text == "#"
+                assert frame.cells[y * grid.cols + x].style == mark
+            }
+        }
+    }
+    frame
+}
+
+test "form_focus FORM-CELLS@1 padded controls, active help and clipped redraws" {
+    let form = account_form()
+    let _ = form.handle(.Paste { text: "李" })
+    let area = terminal.rect(1, 1, 62, 8)
+    let frame = form_frame(form, area)
+    assert frame.row(1).contains("#┌Account─")
+    assert frame.row(2).contains("#│ Name 李")
+    assert frame.row(3).contains("#│ ──────")
+    assert frame.row(4).contains("#│ Plan Free")
+    assert frame.row(5).contains("#│ Save? [Yes] No")
+    assert frame.row(7).contains("#│ ←/→ edit  Tab next  Shift-Tab previous  Esc cancel")
+    assert frame.cells[2 * 64 + 3].style.fg == Theme {}.accent
+    assert terminal.attr_has(frame.cells[2 * 64 + 3].style.attr, terminal.ATTR_BOLD)
+    assert frame.cells[3 * 64 + 3].style.fg == Theme {}.muted
+    assert frame.cells[4 * 64 + 3].style.fg == Theme {}.fg
+    assert frame.cells[7 * 64 + 3].style.fg == Theme {}.muted
+    assert frame.focus == "name" && frame.cursor_visible
+    assert frame.cursor_row == 2 && frame.cursor_col == 10
+    let narrow = form_frame(form, terminal.rect(1, 1, 10, 4))
+    assert narrow.row(2).contains("#│ Name   │#")
+    assert narrow.cursor_visible && narrow.cursor_col == 8
+    assert !form_frame(form, terminal.rect(61, 8, 9, 5)).cursor_visible
+    assert !form_frame(form, terminal.rect(8, 4, 0, 5)).cursor_visible
+    assert !form_frame(form, terminal.rect(2, 1, 4, 0)).cursor_visible
+    assert form_frame(form, area) == frame
+    let _ = form.handle(.Key { action: .Next })
+    let choices = form_frame(form, area)
+    assert choices.row(7).contains("↑/↓ choose  Tab next")
+    assert choices.focus == "plan" && !choices.cursor_visible
+    form.set_available("plan", .Disabled)
+    let save = form_frame(form, area)
+    assert save.cells[4 * 64 + 3].style.fg == Theme {}.muted
+    assert save.row(7).contains("Space toggle  Enter confirm")
+    assert !save.row(7).contains("choose")
+    form.set_available("save", .Hidden)
+    let last = form_frame(form, area)
+    assert !last.row(5).contains("Save?")
+    assert last.row(7).contains("←/→ edit  Esc cancel")
+    assert !last.row(7).contains("Tab")
+}
+
+test "form_focus FORM-CELLS@1 repaint smaller over wide text and preserve clip edges" {
+    let grid = terminal.new_grid(30, 8)
+    let form = account_form()
+    let _ = form.handle(.Paste { text: "李李李李李" })
+    let _ = form.draw(mut grid, terminal.rect(0, 0, 30, 8))
+    let before = capture(grid, "name")
+    assert before.cells[37].width == 2 && before.cells[45].width == 2
+    let _ = form.draw(mut grid, terminal.rect(8, 1, 8, 4))
+    let after = capture(grid, "name")
+    for col: u64 in [7u64, 8u64, 15u64, 16u64] {
+        assert after.cells[30 + col] == before.cells[30 + col]
+    }
+    let _ = form.draw(mut grid, terminal.rect(0, 0, 30, 8))
+    terminal.push_clip(mut grid, terminal.rect(8, 1, 8, 4))
+    let _ = form.handle(.Paste { text: "abc" })
+    let _ = form.draw(mut grid, terminal.rect(0, 0, 30, 8))
+    assert terminal.clip_rect(grid) == terminal.rect(8, 1, 8, 4)
+    terminal.pop_clip(mut grid)
+    let clipped = capture(grid, "name")
+    for col: u64 in [7u64, 8u64, 15u64, 16u64] {
+        assert clipped.cells[30 + col] == before.cells[30 + col]
+    }
+}

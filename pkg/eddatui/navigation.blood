@@ -1,0 +1,45 @@
+namespace eddatui
+
+// All positions are in display order. Rebuild the index when data changes,
+// never during paint. Empty views use cursor zero and have no selected ID.
+priv struct NavIndex {
+    order: Vec<u64> = Vec.new<u64>(),
+    cursor: u64 = 0,
+}
+
+priv fn nav_select(mut nav: NavIndex, index: u64) {
+    nav.cursor = std.num.min(index, nav.order.len().saturating_sub(1))
+}
+
+priv fn nav_step(mut nav: NavIndex, forward: bool) {
+    let count = nav.order.len()
+    if count == 0 { return }
+    if forward {
+        nav.cursor = (nav.cursor + 1) % count
+    } else {
+        nav.cursor = if nav.cursor == 0 { count - 1 } else { nav.cursor - 1 }
+    }
+}
+
+// Move the first row only as far as needed to reveal the cursor.
+priv fn nav_first(nav: NavIndex, height: u64) -> u64 {
+    (nav.cursor + 1).saturating_sub(height)
+}
+
+// Keep the original pane coordinates under an outer clip. Clear even
+// vacant rows on redraw, leaving any straddling glyph entirely intact.
+// A successful call must be paired with one pop_clip.
+priv fn nav_begin_row(mut grid: terminal.Grid, area: ui.tokens.Area, y: u64) -> bool {
+    let safe = intact_span(grid, terminal.rect(area.x.to_u64(), y, area.w.to_u64(), 1))
+    if safe.is_empty() { return false }
+    terminal.push_clip(mut grid, safe)
+    terminal.clear_rect(mut grid, safe, terminal.style_fg(.Default))
+    true
+}
+
+priv fn nav_style(theme: Theme, depth: ColourDepth, selected: bool, ink: terminal.Color) -> terminal.Style {
+    let style = if selected {
+        terminal.style_full(theme.bg, theme.accent, terminal.ATTR_BOLD)
+    } else { terminal.style_fg(ink) }
+    adapt_style(style, depth)
+}

@@ -1,0 +1,104 @@
+namespace eddatui
+
+priv fn palette_matches(label: str, query: str) -> bool {
+    if query.is_empty() { return true }
+    if query.len() > label.len() { return false }
+    let count = label.len() - query.len() + 1
+    for i: u64 in 0..count {
+        let end = i + query.len()
+        if label.is_char_boundary(i) && label.is_char_boundary(end) && label[i..end].eq_ignore_ascii_case(query) {
+            return true
+        }
+    }
+    false
+}
+
+// The highlight indexes filtered rows, never the original commands.
+// No eligible result is represented by the end index.
+priv fn filter_commands(mut layer: FormOverlay) {
+    let query = layer.form.controls[0].editor.text()
+    layer.matches.clear()
+    layer.highlight = 0
+    for i: u64 in 0..layer.commands.len() {
+        if palette_matches(layer.commands[i].label, query) {
+            if layer.highlight == layer.matches.len() && layer.commands[i].disabled { layer.highlight += 1 }
+            layer.matches.push(i)
+        }
+    }
+}
+
+priv fn palette_start(layer: FormOverlay, height: u64) -> u64 {
+    if layer.highlight >= layer.matches.len() || layer.highlight < height { return 0 }
+    layer.highlight - height + 1
+}
+
+priv fn palette_click(mut layer: FormOverlay, mouse: terminal.Event, inner: ui.tokens.Area) {
+    let .Some(row) = form_click_row(mouse, inner) else { return }
+    if row == 0 { return }
+    let i = palette_start(layer, form_height(inner) - 1) + row - 1
+    if i < layer.matches.len() && !layer.commands[layer.matches[i]].disabled { layer.highlight = i }
+}
+
+priv fn palette_bindings(layer: FormOverlay) -> FormBindings {
+    FormBindings { target: .Input, run: layer.highlight < layer.matches.len() }
+}
+
+priv fn palette_event(mut layer: FormOverlay, move event: ScreenEvent, area: ui.tokens.Area) -> FormAction {
+    if event is .Pointer { mouse } {
+        palette_click(mut layer, mouse, area.inset(2, 1))
+        return .None
+    }
+    if event is .Key { action } {
+        let count = layer.matches.len()
+        let command = shortcut(palette_bindings(layer), action)
+        if command is .Run {
+            let i = layer.matches[layer.highlight]
+            return .Command { id: layer.commands[i].id.clone() }
+        }
+        if command is .Choose {
+            for _ in 0..count {
+                layer.highlight = step_control(layer.highlight, count, action == .Up)
+                if !layer.commands[layer.matches[layer.highlight]].disabled { break }
+            }
+            return .None
+        }
+    }
+    let before = layer.form.controls[0].editor.rev()
+    let result = layer.form.handle(move event)
+    if layer.form.controls[0].editor.rev() != before { filter_commands(mut layer) }
+    result
+}
+
+priv fn paint_palette(
+    layer: FormOverlay, mut grid: terminal.Grid, area: ui.tokens.Area,
+    theme: Theme, depth: ColourDepth, active: bool,
+) {
+    let inner = form_container(mut grid, area, layer.form.title, theme, depth)
+    terminal.set_cursor(mut grid, 0, 0, false)
+    if inner.is_empty() { return }
+    let y = inner.y.to_u64()
+    paint_control(layer.form.controls[0], mut grid, inner, y, theme, depth, active)
+    if active {
+        paint_form_help(mut grid, inner, shortcut_help(palette_bindings(layer)), theme, depth)
+    }
+    let height = form_height(inner) - 1
+    if height == 0 { return }
+    let muted = adapt_style(terminal.style_fg(theme.muted), depth)
+    if layer.matches.is_empty() {
+        form_line(mut grid, inner, y + 1, "No matches", muted)
+        return
+    }
+    let first = palette_start(layer, height)
+    let count = std.num.min(height, layer.matches.len() - first)
+    for row: u64 in 0..count {
+        let index = first + row
+        let i = layer.matches[index]
+        let disabled = layer.commands[i].disabled
+        let marker = if disabled { "- " } else if index == layer.highlight { "> " } else { "  " }
+        let ink = if disabled { muted } else if index == layer.highlight {
+            adapt_style(terminal.style_full(theme.accent, .Default, terminal.ATTR_BOLD), depth)
+        } else { adapt_style(terminal.style_fg(theme.fg), depth) }
+        marker.push(terminal.sanitize(layer.commands[i].label))
+        form_line(mut grid, inner, y + row + 1, marker, ink)
+    }
+}

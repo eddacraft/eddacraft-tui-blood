@@ -1,0 +1,111 @@
+namespace eddatui
+
+priv fn overlay_frame(stack: OverlayStack, area: ui.tokens.Area) -> Frame {
+    let grid = terminal.new_grid(area.w.to_u64(), area.h.to_u64())
+    let focus = stack.draw(mut grid, area)
+    capture(grid, focus)
+}
+
+priv fn overlay_click(x: u32, y: u32) -> ScreenEvent {
+    .Pointer { mouse: .Mouse { kind: terminal.MOUSE_PRESS, button: 0, col: x, row: y, mods: 0 } }
+}
+
+priv fn show_commands(mut stack: OverlayStack) {
+    stack.palette("search", "Commands", [
+        PaletteCommand { id: "open", label: "Open" },
+        PaletteCommand { id: "all", label: "Save all", disabled: true },
+        PaletteCommand { id: "save", label: "Save" },
+        PaletteCommand { id: "copy", label: "Save copy" },
+    ], 32, 8)
+}
+
+test "form_focus FORM-STACK@1 trap input and restore focus one overlay at a time" {
+    let stack = OverlayStack.new(account_form())
+    let area = terminal.rect(0, 0, 64, 16)
+    assert stack.handle(.Paste { text: "Ada" }, area) == .None
+    let original = overlay_frame(stack, area)
+    assert original.focus == "name" && original.cursor_visible
+    assert original.cursor_col == 10 && original.cursor_row == 1
+    let modal = Form.new("Review")
+    modal.confirm("ok", "Proceed?")
+    modal.input("note", "Note", "")
+    stack.modal(move modal, 48, 10)
+    assert stack.depth() == 1 && !stack.editing()
+    assert !overlay_frame(stack, area).cursor_visible
+    assert stack.handle(overlay_click(10, 5), area) == .None
+    assert stack.editing() && stack.focus() == "note"
+    assert stack.handle(.Paste { text: "A" }, area) == .None
+    assert stack.handle(overlay_click(3, 3), area) == .None
+    let review = overlay_frame(stack, area)
+    assert review.row(3).contains("┌Review")
+    assert review.focus == "note" && review.cursor_visible
+    assert review.cursor_col == 16 && review.cursor_row == 5
+    show_commands(mut stack)
+    assert stack.depth() == 2 && stack.editing()
+    assert stack.handle(overlay_click(10, 4), area) == .None
+    assert stack.handle(overlay_click(3, 3), area) == .None
+    assert stack.handle(.Key { action: .Character { code: 's' } }, area) == .None
+    assert stack.handle(.Paste { text: "av" }, area) == .None
+    let filtered = overlay_frame(stack, area)
+    assert filtered.focus == "search" && filtered.cursor_visible
+    assert filtered.cursor_col == 23 && filtered.cursor_row == 5
+    assert filtered.row(4).contains("┌Commands")
+    assert filtered.row(5).contains("/ sav")
+    assert filtered.row(6).contains("- Save all")
+    assert filtered.row(7).contains("> Save ")
+    assert filtered.row(8).contains("  Save copy")
+    assert !filtered.row(6).contains("Open")
+    assert stack.value(0, "name") == "Ada" && stack.value(1, "note") == "A"
+    assert stack.handle(overlay_click(18, 6), area) == .None
+    assert overlay_frame(stack, area) == filtered
+    assert stack.handle(.Key { action: .Down }, area) == .None
+    assert overlay_frame(stack, area).row(8).contains("> Save copy")
+    assert stack.handle(overlay_click(18, 7), area) == .None
+    assert overlay_frame(stack, area) == filtered
+    assert stack.handle(.Paste { text: "e all" }, area) == .None
+    assert stack.handle(.Key { action: .Select }, area) == .None
+    assert !overlay_frame(stack, area).row(10).contains("Enter")
+    assert stack.handle(.Paste { text: "!" }, area) == .None
+    assert overlay_frame(stack, area).row(6).contains("No matches")
+    assert stack.handle(.Key { action: .Select }, area) == .None
+    assert stack.handle(.Key { action: .Back }, area) == .Cancelled
+    assert stack.depth() == 1 && overlay_frame(stack, area) == review
+    show_commands(mut stack)
+    assert stack.handle(.Key { action: .Down }, area) == .None
+    assert stack.handle(.Key { action: .Select }, area) == .Command { id: "save" }
+    assert stack.depth() == 1
+    let tiny = terminal.rect(0, 0, 6, 3)
+    assert stack.handle(.Resize { cols: 6, rows: 3 }, tiny) == .None
+    assert overlay_frame(stack, tiny).focus == "note"
+    assert stack.handle(.Resize { cols: 64, rows: 16 }, area) == .None
+    for _ in 0..3 { assert overlay_frame(stack, area) == review }
+    assert stack.handle(.Key { action: .Back }, area) == .Cancelled
+    assert stack.depth() == 0 && overlay_frame(stack, area) == original
+    stack.modal(account_form(), 48, 10)
+    stack.base.set_available("name", .Disabled)
+    assert stack.handle(.Key { action: .Previous }, area) == .None
+    assert stack.handle(.Key { action: .Select }, area) == .Confirmed { id: "save", yes: true }
+    assert stack.depth() == 0 && stack.focus() == "plan"
+}
+
+test "form_focus FORM-STACK@1 cover background bindings and restore an eligible entry" {
+    let stack = OverlayStack.new(account_form())
+    let area = terminal.rect(0, 0, 64, 16)
+    stack.modal(account_form(), 48, 10)
+    let dialog = overlay_frame(stack, area)
+    assert !dialog.row(14).contains("Tab")
+    assert dialog.row(11).contains("Tab")
+    show_commands(mut stack)
+    let commands = overlay_frame(stack, area)
+    assert !commands.row(11).contains("Tab")
+    assert commands.row(10).contains("Enter run")
+    stack.base.set_available("name", .Hidden)
+    stack.base.set_available("name", .Enabled)
+    assert stack.handle(.Key { action: .Back }, area) == .Cancelled
+    assert stack.handle(.Key { action: .Back }, area) == .Cancelled
+    assert overlay_frame(stack, area).focus == "name"
+    stack.modal(account_form(), 48, 10)
+    stack.base.set_available("name", .Hidden)
+    assert stack.handle(.Key { action: .Back }, area) == .Cancelled
+    assert overlay_frame(stack, area).focus == "plan"
+}

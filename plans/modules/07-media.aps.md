@@ -25,7 +25,8 @@ Large text, text-mode image fallback and a separate evaluation of outbound graph
 - Verification mapping: plans/verification/MEDIA-001.md
 - **Files:** pkg/eddatui/{banner,banner_tests}.blood, docs/banner.md
 - **Evidence:** Run banner_cells for alignment, redraw, style and grapheme-safe fallback. See [banner coverage](../../docs/banner.md).
-- **Status:** In Progress
+- **Integration:** [PR #12](https://github.com/eddacraft/eddacraft-tui-blood/pull/12) at `963f509`.
+- **Status:** Complete
 
 ### MEDIA-002: Evaluate outbound terminal images
 
@@ -36,7 +37,8 @@ Large text, text-mode image fallback and a separate evaluation of outbound graph
 - Verification mapping: plans/verification/MEDIA-002.md
 - **Files:** pkg/eddatui/{image,image_tests}.blood, docs/{images,image-probe}.md
 - **Evidence:** Run image_fallback for checked pixel bounds, text and grid routes. See [six display probes](../../docs/image-probe.md) for direct and multiplexed results. Defer the optional transport until the overlay dependency and recovery design are verified.
-- **Status:** In Progress
+- **Integration:** [PR #12](https://github.com/eddacraft/eddacraft-tui-blood/pull/12) at `963f509`.
+- **Status:** Complete
 
 ### MEDIA-003: Integrate proven image transports
 

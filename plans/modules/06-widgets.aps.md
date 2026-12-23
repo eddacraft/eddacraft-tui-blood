@@ -22,7 +22,10 @@ Forms, data navigation, overlays, notifications and animated feedback.
 - **Expected Outcome:** Compose containers, dividers, select, confirm, text input, modal dialogs and a searchable command palette. Generate help from active bindings. Hidden and disabled controls skip focus. Closing a nested overlay restores the previous focus.
 - **Validation:** `blood test -k form_focus` steps through entry, paste, Tab, reverse Tab, confirm, cancel and resize. Check padding, disabled actions, background input suppression and focus restoration.
 - **Dependencies:** QUAL-001
-- **Status:** Ready
+- Verification mapping: plans/verification/KIT-001.md
+- **Files:** pkg/eddatui/{form*,overlay*,palette}.blood, examples/widgets, docs/forms.md
+- **Evidence:** Replay form_focus and the [public widget consumer](../../examples/widgets/main.blood) for focus, help, input, clipping and two overlay levels. See [forms](../../docs/forms.md).
+- **Status:** In Progress
 
 ### KIT-002: Edit text with read-only context
 
@@ -38,7 +41,10 @@ Forms, data navigation, overlays, notifications and animated feedback.
 - **Expected Outcome:** Provide sortable tables, expandable trees with stable identities and a filterable, searchable log panel. Retain explicit tail-follow intent and selection across insertions. Bound visible-row rendering and avoid recursive traversal of deeply nested trees.
 - **Validation:** `blood test -k data_navigation` checks sorting, collapse, removal, next/previous search, append while scrolled away and return to tail. Count rendered rows in a 10,000-row fixture and exercise a deep chain.
 - **Dependencies:** QUAL-001
-- **Status:** Ready
+- Verification mapping: plans/verification/KIT-003.md
+- **Files:** pkg/eddatui/{navigation,nav_tests,tree,table,log}.blood, examples/widgets, docs/navigation.md
+- **Evidence:** Run data_navigation with three 10,000-row cases and a fully expanded chain 10,000 nodes deep. See [navigation](../../docs/navigation.md) and the [consumer](../../examples/widgets/main.blood) for public construction.
+- **Status:** In Progress
 
 ### KIT-004: Stack measured notifications
 

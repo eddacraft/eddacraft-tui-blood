@@ -1,0 +1,113 @@
+namespace eddatui
+
+@derive(Copy, Eq)
+pub enum SortDirection { Asc, Desc }
+
+pub struct TableRow {
+    pub id: str,
+    pub cells: Vec<str>,
+}
+
+pub struct DataTable {
+    priv headers: Vec<str>,
+    priv rows: Vec<TableRow> = Vec.new<TableRow>(),
+    priv sort_column: Option<u64> = .None,
+    priv direction: SortDirection = .Asc,
+    priv nav: NavIndex = NavIndex {},
+}
+
+pub fn data_table(move headers: Vec<str>) -> DataTable { DataTable { headers } }
+
+pub fn DataTable.visible_count(t: DataTable) -> u64 { t.nav.order.len() }
+pub fn DataTable.id_at(t: DataTable, index: u64) -> Option<str> {
+    if index >= t.nav.order.len() { return .None }
+    .Some(t.rows[t.nav.order[index]].id.clone())
+}
+
+pub fn DataTable.selected_id(t: DataTable) -> Option<str> { t.id_at(t.nav.cursor) }
+pub fn DataTable.select(mut t: DataTable, index: u64) { nav_select(mut t.nav, index) }
+pub fn DataTable.move_up(mut t: DataTable) { nav_step(mut t.nav, false) }
+pub fn DataTable.move_down(mut t: DataTable) { nav_step(mut t.nav, true) }
+
+priv fn table_order(rows: Vec<TableRow>, column: Option<u64>, direction: SortDirection) -> Vec<u64> {
+    let order = Vec.with_capacity<u64>(rows.len())
+    for i: u64 in 0..rows.len() { order.push(i) }
+    if column is .Some(col) {
+        order.sort_by { a, b =>
+            let cmp = std.text.cmp(rows[a].cells[col], rows[b].cells[col])
+            match cmp {
+                .Equal => a.cmp(b),
+                .Less => if direction == .Asc { .Less } else { .Greater },
+                .Greater => if direction == .Asc { .Greater } else { .Less },
+            }
+        }
+    }
+    order
+}
+
+priv fn reindex_table(mut t: DataTable, selected: Option<str>) {
+    t.nav.order = table_order(t.rows, t.sort_column, t.direction)
+    if selected is .Some(id) {
+        for i: u64 in 0..t.nav.order.len() {
+            if t.rows[t.nav.order[i]].id == id { t.nav.cursor = i; return }
+        }
+    }
+    let old = t.nav.cursor
+    nav_select(mut t.nav, old)
+}
+
+/// Replace atomically. IDs must be unique and every row must fit the schema.
+pub fn DataTable.replace(mut t: DataTable, move rows: Vec<TableRow>) -> bool {
+    if t.headers.is_empty() { return false }
+    let seen = Set.new<str>()
+    for row in rows {
+        if row.cells.len() != t.headers.len() || !seen.insert(row.id.clone()) { return false }
+    }
+    let selected = t.selected_id()
+    t.rows = move rows
+    reindex_table(mut t, selected)
+    true
+}
+
+/// Lexical order with input order as a tie-breaker in both directions.
+pub fn DataTable.sort(mut t: DataTable, column: u64, direction: SortDirection) -> bool {
+    if column >= t.headers.len() { return false }
+    let selected = t.selected_id()
+    t.sort_column = .Some(column)
+    t.direction = direction
+    reindex_table(mut t, selected)
+    true
+}
+
+/// The first row is the header. Return the number of painted body rows.
+pub fn DataTable.draw(t: DataTable, mut grid: terminal.Grid, request: ui.tokens.Area, theme: Theme, depth: ColourDepth) -> u64 {
+    let area = pane_bounds(grid, request)
+    let visible = area.intersect(terminal.clip_rect(grid))
+    if visible.is_empty() || t.headers.is_empty() { return 0 }
+    let cols = std.num.min(area.w.to_u64(), t.headers.len())
+    let width = area.w.to_u64() / cols
+    let first = nav_first(t.nav, area.h.to_u64() - 1)
+    let painted = 0u64
+    for y: u64 in visible.y.to_u64()..visible.bottom() {
+        if !nav_begin_row(mut grid, area, y) { continue }
+        let row = y - area.y.to_u64()
+        if row == 0 {
+            let head = nav_style(theme, depth, false, theme.accent)
+            for col: u64 in 0..cols {
+                let title = terminal.sanitize(t.headers[col])
+                if t.sort_column == .Some(col) { title.push(if t.direction == .Asc { " ▲" } else { " ▼" }) }
+                let _ = terminal.put_str_clipped(mut grid, area.x.to_u64() + col * width, y, width, title, head)
+            }
+        } else if first + row - 1 < t.visible_count() {
+            let i = first + row - 1
+            let style = nav_style(theme, depth, i == t.nav.cursor, theme.fg)
+            for col: u64 in 0..cols {
+                let text = terminal.sanitize(t.rows[t.nav.order[i]].cells[col])
+                let _ = terminal.put_str_clipped(mut grid, area.x.to_u64() + col * width, y, width, text, style)
+            }
+            painted += 1
+        }
+        terminal.pop_clip(mut grid)
+    }
+    painted
+}
