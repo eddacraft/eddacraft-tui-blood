@@ -1,0 +1,190 @@
+namespace eddatui
+
+@derive(Copy, Eq, Hash)
+pub enum LogLevel { Error, Warn, Info, Debug }
+
+pub struct LogEntry {
+    pub id: str,
+    pub level: LogLevel,
+    pub message: str,
+    pub source: str = "",
+    pub timestamp: str = "",
+}
+
+pub struct LogPanel {
+    priv entries: Vec<LogEntry> = Vec.new<LogEntry>(),
+    priv ids: Set<str> = Set.new<str>(),
+    priv disabled: Set<LogLevel> = Set.new<LogLevel>(),
+    priv query: str = "",
+    priv tail: bool = false,
+    priv nav: NavIndex = NavIndex {},
+}
+
+pub fn log_panel() -> LogPanel { LogPanel {} }
+
+pub fn LogPanel.visible_count(p: LogPanel) -> u64 { p.nav.order.len() }
+pub fn LogPanel.id_at(p: LogPanel, index: u64) -> Option<str> {
+    if index >= p.visible_count() { return .None }
+    .Some(p.entries[p.nav.order[index]].id.clone())
+}
+
+pub fn LogPanel.selected_id(p: LogPanel) -> Option<str> { p.id_at(p.nav.cursor) }
+pub fn LogPanel.following(p: LogPanel) -> bool { p.tail }
+
+pub fn LogPanel.select(mut p: LogPanel, index: u64) {
+    p.tail = false
+    nav_select(mut p.nav, index)
+}
+
+pub fn LogPanel.scroll_up(mut p: LogPanel) {
+    let pos = p.nav.cursor.saturating_sub(1)
+    p.select(pos)
+}
+
+pub fn LogPanel.scroll_down(mut p: LogPanel) {
+    let pos = p.nav.cursor + 1
+    p.select(pos)
+}
+
+/// Following is an explicit mode, even if all rows fit or none match.
+pub fn LogPanel.jump_to_bottom(mut p: LogPanel) {
+    p.tail = true
+    p.nav.cursor = p.visible_count().saturating_sub(1)
+}
+
+pub fn LogPanel.next_match(mut p: LogPanel) -> bool {
+    if p.visible_count() == 0 { return false }
+    p.tail = false
+    nav_step(mut p.nav, true)
+    true
+}
+
+pub fn LogPanel.prev_match(mut p: LogPanel) -> bool {
+    if p.visible_count() == 0 { return false }
+    p.tail = false
+    nav_step(mut p.nav, false)
+    true
+}
+
+priv fn log_match(p: LogPanel, entry: LogEntry) -> bool {
+    if p.disabled.contains(entry.level) { return false }
+    p.query.is_empty() || entry.message.ascii_lower_str().contains(p.query) ||
+        entry.source.ascii_lower_str().contains(p.query) || entry.timestamp.ascii_lower_str().contains(p.query) ||
+        entry.id.ascii_lower_str().contains(p.query)
+}
+
+priv fn reindex_logs(mut p: LogPanel, selected: Option<str>) {
+    p.nav.order.clear()
+    p.nav.cursor = 0
+    for i: u64 in 0..p.entries.len() {
+        if !log_match(p, p.entries[i]) { continue }
+        if selected is .Some(id) {
+            if id == p.entries[i].id { p.nav.cursor = p.nav.order.len() }
+        }
+        p.nav.order.push(i)
+    }
+    if p.tail { p.jump_to_bottom() }
+}
+
+pub fn LogPanel.toggle_level(mut p: LogPanel, level: LogLevel) {
+    let selected = p.selected_id()
+    if !p.disabled.remove(level) { let _ = p.disabled.insert(level) }
+    reindex_logs(mut p, selected)
+}
+
+pub fn LogPanel.set_search(mut p: LogPanel, query: str) {
+    let selected = p.selected_id()
+    p.query = query.trim().ascii_lower_str()
+    reindex_logs(mut p, selected)
+}
+
+pub fn LogPanel.replace(mut p: LogPanel, move entries: Vec<LogEntry>) -> bool {
+    let ids = Set.new<str>()
+    for entry in entries {
+        if !ids.insert(entry.id.clone()) { return false }
+    }
+    let selected = p.selected_id()
+    p.entries = move entries
+    p.ids = move ids
+    reindex_logs(mut p, selected)
+    true
+}
+
+/// Index only the incoming entry, including when filtered out or scrolled away.
+pub fn LogPanel.append(mut p: LogPanel, move entry: LogEntry) -> bool {
+    if !p.ids.insert(entry.id.clone()) { return false }
+    if log_match(p, entry) {
+        p.nav.order.push(p.entries.len())
+        if p.tail { p.jump_to_bottom() }
+    }
+    p.entries.push(move entry)
+    true
+}
+
+priv fn log_marker(level: LogLevel, theme: Theme) -> (str, terminal.Color) {
+    match level {
+        .Error => ("[ ERR ]  ", theme.error),
+        .Warn => ("[ WARN ] ", theme.warning),
+        .Info => ("[ i ]    ", theme.info),
+        .Debug => ("[ i ]    ", theme.muted),
+    }
+}
+
+// ASCII folding preserves byte offsets. Mark whole graphemes touched by
+// a match, including combining marks attached to a matched base letter.
+priv fn log_field(
+    mut grid: terminal.Grid, x: u64, y: u64, right: u64, raw: str, query: str, style: terminal.Style,
+) -> u64 {
+    if x >= right { return right }
+    let text = terminal.sanitize(raw)
+    if query.is_empty() {
+        return terminal.put_str_clipped(mut grid, x, y, right - x, text, style)
+    }
+    let marked = terminal.style_full(style.fg, style.bg, terminal.attr_with(style.attr, terminal.ATTR_UNDERLINE))
+    let folded = text.ascii_lower_str()
+    let hit = folded.find(query) catch { NotFound => text.len() }
+    let pos = 0u64
+    let col = x
+    while pos < text.len() && col < right {
+        let end = std.text.cluster_bounded(text, pos, text.len()).end
+        while hit < text.len() && hit + query.len() <= pos {
+            hit = folded.find_from(query, hit + query.len()) catch { NotFound => text.len() }
+        }
+        let ink = if hit < end { marked } else { style }
+        let next = terminal.put_str_range(mut grid, col, y, right - col, text, pos, end, ink)
+        if next == col && ui.tokens.cluster_width_with(text, pos, end, grid.width_method) > 0 { return right }
+        col = next
+        pos = end
+    }
+    col
+}
+
+pub fn LogPanel.draw(p: LogPanel, mut grid: terminal.Grid, request: ui.tokens.Area, theme: Theme, depth: ColourDepth) -> u64 {
+    let area = pane_bounds(grid, request)
+    let visible = area.intersect(terminal.clip_rect(grid))
+    let first = nav_first(p.nav, area.h.to_u64())
+    let painted = 0u64
+    for y: u64 in visible.y.to_u64()..visible.bottom() {
+        if !nav_begin_row(mut grid, area, y) { continue }
+        let i = first + (y - area.y.to_u64())
+        if i < p.visible_count() {
+            let entry = p.entries[p.nav.order[i]]
+            let (marker, ink) = log_marker(entry.level, theme)
+            let style = nav_style(theme, depth, i == p.nav.cursor, ink)
+            let right = area.right()
+            let x = terminal.put_str_clipped(mut grid, area.x.to_u64(), y, area.w.to_u64(), marker, style)
+            if !entry.timestamp.is_empty() {
+                x = log_field(mut grid, x, y, right, entry.timestamp, p.query, style)
+                x = terminal.put_str_clipped(mut grid, x, y, right - x, " ", style)
+            }
+            if !entry.source.is_empty() {
+                x = log_field(mut grid, x, y, right, entry.source, p.query, style)
+                x = terminal.put_str_clipped(mut grid, x, y, right - x, " - ", style)
+            }
+            let _ = log_field(mut grid, x, y, right, entry.message, p.query, style)
+            painted += 1
+        }
+        terminal.pop_clip(mut grid)
+    }
+    painted
+}

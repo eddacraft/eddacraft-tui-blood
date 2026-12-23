@@ -1,0 +1,9 @@
+Package {
+    name: "widgets"
+    entry: "widgets.main"
+    caps: [.Env, .Stdio]
+    deps: [
+        Dep { name: "eddatui", caps: [.Env], allow_ffi: true }
+        Dep { name: "terminal", source: .Blood, caps: [.Env], allow_ffi: true }
+    ]
+}

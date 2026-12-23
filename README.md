@@ -61,6 +61,13 @@ The graph probe adds Mermaid as an example dependency. Tests alone use
 
 ## Build a screen
 
+- [Build a form](docs/forms.md) with keyboard focus, modal dialogs and
+  a searchable command palette.
+- [Browse a table, tree or log](docs/navigation.md) while keeping
+  the selection across updates. The [widget example](examples/widgets)
+  combines these views with a settings form. After `blood check`, build
+  it with `blood --frozen build widgets.main -o .blood/widgets` and run
+  `.blood/widgets` for a 96×9 plain transcript.
 - [Draw a banner](docs/banner.md) with aligned block letters or a
   plain heading. [Render RGB pixels](docs/images.md) as half blocks
   and see the [emulator results](docs/image-probe.md).

@@ -1,0 +1,113 @@
+namespace eddatui
+
+/// Supply nodes in preorder. Roots start at zero, children one deeper.
+pub struct TreeNode {
+    pub id: str,
+    pub label: str,
+    pub depth: u64 = 0,
+}
+
+pub struct Tree {
+    priv nodes: Vec<TreeNode> = Vec.new<TreeNode>(),
+    priv branches: Set<str> = Set.new<str>(),
+    priv expanded: Set<str> = Set.new<str>(),
+    priv nav: NavIndex = NavIndex {},
+}
+
+pub fn tree() -> Tree { Tree {} }
+
+pub fn Tree.visible_count(t: Tree) -> u64 { t.nav.order.len() }
+pub fn Tree.id_at(t: Tree, index: u64) -> Option<str> {
+    if index >= t.visible_count() { return .None }
+    .Some(t.nodes[t.nav.order[index]].id.clone())
+}
+
+pub fn Tree.selected_id(t: Tree) -> Option<str> { t.id_at(t.nav.cursor) }
+pub fn Tree.select(mut t: Tree, index: u64) { nav_select(mut t.nav, index) }
+pub fn Tree.move_up(mut t: Tree) { nav_step(mut t.nav, false) }
+pub fn Tree.move_down(mut t: Tree) { nav_step(mut t.nav, true) }
+
+// In preorder the nearest visible ancestor of a hidden node is always
+// the last visible row. No traversal stack or recursive ownership.
+priv fn reindex_tree(mut t: Tree, selected: Option<str>) {
+    let cursor = t.nav.cursor
+    t.nav.order.clear()
+    let allowed = 0u64
+    for i: u64 in 0..t.nodes.len() {
+        let node = t.nodes[i]
+        if node.depth <= allowed {
+            t.nav.order.push(i)
+            allowed = node.depth
+            if t.expanded.contains(node.id) { allowed += 1 }
+        }
+        if selected is .Some(id) {
+            if id == node.id { cursor = t.nav.order.len() - 1 }
+        }
+    }
+    nav_select(mut t.nav, cursor)
+}
+
+/// Reject duplicate IDs and skipped levels without changing the previous tree.
+pub fn Tree.replace(mut t: Tree, move nodes: Vec<TreeNode>) -> bool {
+    let seen = Set.new<str>()
+    let branches = Set.new<str>()
+    let expanded = Set.new<str>()
+    let allowed = 0u64
+    for i: u64 in 0..nodes.len() {
+        if nodes[i].depth > allowed || !seen.insert(nodes[i].id.clone()) { return false }
+        allowed = nodes[i].depth + 1
+        if i + 1 < nodes.len() && nodes[i + 1].depth == allowed {
+            let _ = branches.insert(nodes[i].id.clone())
+            if t.expanded.contains(nodes[i].id) { let _ = expanded.insert(nodes[i].id.clone()) }
+        }
+    }
+    let selected = t.selected_id()
+    t.nodes = move nodes
+    t.branches = move branches
+    t.expanded = move expanded
+    reindex_tree(mut t, selected)
+    true
+}
+
+pub fn Tree.expand_all(mut t: Tree) {
+    let selected = t.selected_id()
+    t.expanded = t.branches.clone()
+    reindex_tree(mut t, selected)
+}
+
+pub fn Tree.expand(mut t: Tree, id: str) -> bool {
+    if !t.branches.contains(id) || !t.expanded.insert(id.clone()) { return false }
+    let selected = t.selected_id()
+    reindex_tree(mut t, selected)
+    true
+}
+
+pub fn Tree.collapse(mut t: Tree, id: str) -> bool {
+    if !t.expanded.remove(id) { return false }
+    let selected = t.selected_id()
+    reindex_tree(mut t, selected)
+    true
+}
+
+pub fn Tree.draw(t: Tree, mut grid: terminal.Grid, request: ui.tokens.Area, theme: Theme, depth: ColourDepth) -> u64 {
+    let area = pane_bounds(grid, request)
+    let visible = area.intersect(terminal.clip_rect(grid))
+    let first = nav_first(t.nav, area.h.to_u64())
+    let painted = 0u64
+    for y: u64 in visible.y.to_u64()..visible.bottom() {
+        if !nav_begin_row(mut grid, area, y) { continue }
+        let i = first + (y - area.y.to_u64())
+        if i < t.visible_count() {
+            let node = t.nodes[t.nav.order[i]]
+            let indent = std.num.min(node.depth, area.w.to_u64().saturating_sub(3) / 2) * 2
+            let x = area.x.to_u64() + indent
+            let glyph = if t.expanded.contains(node.id) { "▼ " } else if t.branches.contains(node.id) { "▶ " } else { "· " }
+            let style = nav_style(theme, depth, i == t.nav.cursor, theme.fg)
+            let label = "$glyph${terminal.sanitize(node.label)}"
+            let _ = terminal.put_str_clipped(mut grid, x, y, area.right() - x, label, style)
+            painted += 1
+        }
+        terminal.pop_clip(mut grid)
+    }
+    painted
+}

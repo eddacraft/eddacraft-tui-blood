@@ -1,0 +1,238 @@
+namespace eddatui
+
+@derive(Copy, Eq)
+pub enum Availability { Enabled, Disabled, Hidden }
+
+@derive(Eq)
+pub enum FormAction {
+    None,
+    Confirmed { id: str, yes: bool },
+    Command { id: str },
+    Cancelled,
+}
+
+@derive(Copy, Eq)
+priv enum ControlKind { Input, Divider, Select, Confirm }
+
+priv struct FormControl {
+    id: str,
+    label: str,
+    kind: ControlKind,
+    availability: Availability = .Enabled,
+    editor: tui.TextInputState = tui.TextInputState.single_line(),
+    options: Vec<str> = [],
+    selected: u64 = 0,
+    yes: bool = true,
+}
+
+pub struct Form {
+    pub title: str = "",
+    priv controls: Vec<FormControl> = [],
+    priv current: u64 = 0,
+}
+
+/// Add controls with unique, nonempty IDs in traversal order.
+pub fn Form.new(move title: str) -> Form { Form { title } }
+
+pub fn Form.input(mut form: Form, move id: str, move label: str, move initial: str) {
+    let editor = tui.TextInputState.single_line()
+    editor.set_text(terminal.sanitize(initial))
+    form.controls.push(FormControl { id, label, kind: .Input, editor })
+}
+
+pub fn Form.divider(mut form: Form) {
+    form.controls.push(FormControl { id: "", label: "", kind: .Divider })
+    settle_form(mut form)
+}
+
+pub fn Form.select(mut form: Form, move id: str, move label: str, move options: Vec<str>) {
+    form.controls.push(FormControl { id, label, kind: .Select, options })
+    settle_form(mut form)
+}
+
+pub fn Form.confirm(mut form: Form, move id: str, move label: str) {
+    form.controls.push(FormControl { id, label, kind: .Confirm })
+}
+
+pub fn Form.focus(form: Form) -> str {
+    if form.current < form.controls.len() { form.controls[form.current].id.clone() } else { "" }
+}
+
+pub fn Form.editing(form: Form) -> bool {
+    form.current < form.controls.len() && form.controls[form.current].kind == .Input
+}
+
+pub fn Form.set_available(mut form: Form, id: str, availability: Availability) {
+    for i: u64 in 0..form.controls.len() {
+        if id != "" && form.controls[i].id == id {
+            form.controls[i].availability = availability
+            if form.current == form.controls.len() { form.current = i }
+            settle_form(mut form)
+            return
+        }
+    }
+}
+
+priv fn control_value(control: FormControl) -> str {
+    match control.kind {
+        .Input => control.editor.text(),
+        .Select => if control.selected < control.options.len() { control.options[control.selected].clone() } else { "" },
+        .Confirm => if control.yes { "Yes" } else { "No" },
+        .Divider => "",
+    }
+}
+
+pub fn Form.value(form: Form, id: str) -> str {
+    for i: u64 in 0..form.controls.len() {
+        if form.controls[i].id == id { return control_value(form.controls[i]) }
+    }
+    ""
+}
+
+priv fn eligible(control: FormControl) -> bool {
+    control.availability == .Enabled && control.kind != .Divider &&
+        (control.kind != .Select || control.options.len() > 0)
+}
+
+priv fn step_control(i: u64, count: u64, reverse: bool) -> u64 {
+    if reverse { return if i == 0 { count - 1 } else { i - 1 } }
+    if i + 1 == count { 0 } else { i + 1 }
+}
+
+// The end index means no eligible target. Appending an enabled control then
+// automatically focuses that slot without disturbing any earlier selection.
+priv fn move_focus(mut form: Form, reverse: bool) {
+    let count = form.controls.len()
+    for _ in 0..count {
+        form.current = step_control(form.current, count, reverse)
+        if eligible(form.controls[form.current]) { return }
+    }
+    form.current = count
+}
+
+priv fn settle_form(mut form: Form) {
+    if form.current < form.controls.len() && !eligible(form.controls[form.current]) {
+        move_focus(mut form, false)
+    }
+}
+
+priv fn edit_code(action: KeyAction) -> Option<u32> {
+    let code = match action {
+        .Character { code } => code,
+        .Left => terminal.KEY_LEFT,
+        .Right => terminal.KEY_RIGHT,
+        .Backspace => terminal.KEY_BACKSPACE,
+        .Delete => terminal.KEY_DELETE,
+        .Home => terminal.KEY_HOME,
+        .End => terminal.KEY_END,
+        _ => return .None,
+    }
+    .Some(code)
+}
+
+// One resolver drives both dispatch and the hints painted at the bottom.
+priv struct FormBindings {
+    target: ControlKind,
+    cycle: bool = false,
+    run: bool = false,
+}
+
+priv enum FormShortcut { Ignore, Edit { code: u32 }, Choose, Toggle, Confirm, Run, Next, Previous, Cancel }
+
+priv fn form_bindings(form: Form) -> FormBindings {
+    if form.current == form.controls.len() { return FormBindings { target: .Divider } }
+    let bindings = FormBindings { target: form.controls[form.current].kind }
+    for i: u64 in 0..form.controls.len() {
+        if i != form.current && eligible(form.controls[i]) {
+            bindings.cycle = true
+            break
+        }
+    }
+    bindings
+}
+
+priv fn shortcut(bindings: FormBindings, action: KeyAction) -> FormShortcut {
+    if action == .Back { return .Cancel }
+    if bindings.cycle && action == .Next { return .Next }
+    if bindings.cycle && action == .Previous { return .Previous }
+    if (bindings.target == .Select || bindings.run) && (action == .Up || action == .Down) { return .Choose }
+    if bindings.run && action == .Select { return .Run }
+    if bindings.target == .Confirm {
+        if action == .Toggle { return .Toggle }
+        if action == .Select { return .Confirm }
+    }
+    if bindings.target == .Input {
+        if edit_code(action) is .Some(code) { return .Edit { code } }
+    }
+    .Ignore
+}
+
+priv fn shortcut_help(bindings: FormBindings) -> str {
+    let hints = ""
+    // Group related input and selection keys under one hint each.
+    let keys: [KeyAction; 7] = [.Up, .Toggle, .Select, .Left, .Next, .Previous, .Back]
+    for key in keys {
+        let hint = match shortcut(bindings, key) {
+            .Edit { .. } => "←/→ edit",
+            .Choose => "↑/↓ choose",
+            .Toggle => "Space toggle",
+            .Confirm => "Enter confirm",
+            .Run => "Enter run",
+            .Next => "Tab next",
+            .Previous => "Shift-Tab previous",
+            .Cancel => "Esc cancel",
+            .Ignore => continue,
+        }
+        if !hints.is_empty() { hints.push("  ") }
+        hints.push(hint)
+    }
+    hints
+}
+
+pub fn Form.help(form: Form) -> str { shortcut_help(form_bindings(form)) }
+
+priv fn form_key(mut form: Form, action: KeyAction) -> FormAction {
+    let i = form.current
+    match shortcut(form_bindings(form), action) {
+        .Cancel => return .Cancelled,
+        .Next => move_focus(mut form, false),
+        .Previous => move_focus(mut form, true),
+        .Edit { code } => { let _ = form.controls[i].editor.handle_key(tui.KeyEvent { code }) },
+        .Choose => {
+            let index = form.controls[i].selected
+            let count = form.controls[i].options.len()
+            form.controls[i].selected = step_control(index, count, action == .Up)
+        },
+        .Toggle => { form.controls[i].yes = !form.controls[i].yes },
+        .Confirm => return .Confirmed { id: form.controls[i].id.clone(), yes: form.controls[i].yes },
+        _ => {},
+    }
+    .None
+}
+
+priv fn form_click_row(mouse: terminal.Event, inner: ui.tokens.Area) -> Option<u64> {
+    if mouse is .Mouse { kind, button, col, row, mods: _, sub_x: _, sub_y: _ } {
+        if kind == terminal.MOUSE_PRESS && button == 0 && inner.contains(col.to_u64(), row.to_u64()) {
+            let offset = row.to_u64() - inner.y.to_u64()
+            if offset < form_height(inner) { return .Some(offset) }
+        }
+    }
+    .None
+}
+
+pub fn Form.handle(
+    mut form: Form, move event: ScreenEvent, area: ui.tokens.Area = ui.tokens.Area.zero(),
+) -> FormAction {
+    if event is .Pointer { mouse } {
+        let inner = area.inset(2, 1)
+        if form_click_row(mouse, inner) is .Some(row) {
+            let rows = form_rows(form, form_height(inner))
+            if row < rows.len() && eligible(form.controls[rows[row]]) { form.current = rows[row] }
+        }
+    }
+    if event is .Key { action } { return form_key(mut form, action) }
+    if form.editing() && event is .Paste { text } {
+        let _ = form.controls[form.current].editor.paste(text)
+    }
+    .None
+}

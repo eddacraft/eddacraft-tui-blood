@@ -1,0 +1,142 @@
+namespace eddatui
+
+// Grid writes can erase both halves of a wide glyph, even across a pane
+// edge. Intersect each row separately so layout and pointer geometry stay fixed.
+priv fn form_row_clip(mut grid: terminal.Grid, bounds: ui.tokens.Area, y: u64) {
+    let span = terminal.rect(bounds.x.to_u64(), y, bounds.w.to_u64(), 1)
+    let safe = intact_span(grid, span)
+    terminal.push_clip(mut grid, safe)
+}
+
+priv fn form_line(mut grid: terminal.Grid, inner: ui.tokens.Area, y: u64, text: str, ink: terminal.Style) {
+    form_row_clip(mut grid, inner, y)
+    let _ = terminal.put_str_clipped(mut grid, inner.x.to_u64(), y, inner.w.to_u64(), text, ink)
+    terminal.pop_clip(mut grid)
+}
+
+priv fn form_container(
+    mut grid: terminal.Grid, area: ui.tokens.Area, title: str, theme: Theme, depth: ColourDepth,
+) -> ui.tokens.Area {
+    let bounds = area.intersect(terminal.rect(0, 0, grid.cols, grid.rows))
+    let style = adapt_style(terminal.style_fg(theme.accent), depth)
+    let fill = adapt_style(terminal.style_fg(theme.fg), depth)
+    for y: u64 in bounds.y.to_u64()..bounds.bottom() {
+        form_row_clip(mut grid, bounds, y)
+        terminal.clear_rect(mut grid, bounds, fill)
+        terminal.draw_box(mut grid, bounds, .Single, style)
+        if y == bounds.y.to_u64() && bounds.w > 2 && bounds.h > 1 {
+            let _ = terminal.put_str_clipped(mut grid, bounds.x.to_u64() + 1, y,
+                bounds.w.to_u64() - 2, terminal.sanitize(title), style)
+        }
+        terminal.pop_clip(mut grid)
+    }
+    bounds.inset(2, 1)
+}
+
+// Keep room for the caret. Advance the left edge only by entire graphemes.
+priv fn paint_editor(
+    editor: tui.TextInputState, mut grid: terminal.Grid, x: u64, y: u64,
+    width: u64, style: terminal.Style, focused: bool,
+) {
+    if width == 0 { return }
+    let text = editor.text()
+    let start = 0u64
+    if focused {
+        let caret = editor.caret()
+        let at = 0u64
+        let col = 0u64
+        while at < caret {
+            let end = std.text.cluster_bounded(text, at, text.len()).end
+            col += ui.tokens.cluster_width_with(text, at, end, grid.width_method)
+            at = end
+        }
+        while col >= width {
+            let end = std.text.cluster_bounded(text, start, text.len()).end
+            col -= ui.tokens.cluster_width_with(text, start, end, grid.width_method)
+            start = end
+        }
+        if grid.clip.contains(x + col, y) { terminal.set_cursor(mut grid, x + col, y, true) }
+    }
+    let _ = terminal.put_str_range(mut grid, x, y, width, text, start, text.len(), style)
+}
+
+priv fn paint_control(
+    control: FormControl, mut grid: terminal.Grid, area: ui.tokens.Area, y: u64,
+    theme: Theme, depth: ColourDepth, focused: bool,
+) {
+    form_row_clip(mut grid, area, y)
+    defer terminal.pop_clip(mut grid)
+    let x = area.x.to_u64()
+    let width = area.w.to_u64()
+    let style = if focused { terminal.style_full(theme.accent, .Default, terminal.ATTR_BOLD) }
+        else if eligible(control) { terminal.style_fg(theme.fg) }
+        else { terminal.style_fg(theme.muted) }
+    let ink = adapt_style(style, depth)
+    if control.kind == .Divider {
+        terminal.hline(mut grid, x, y, width, .Single, ink)
+        return
+    }
+    let label = terminal.sanitize(control.label)
+    if label != "" { label.push(" ") }
+    let label_width = if focused && control.kind == .Input { width - 1 } else { width }
+    let start = terminal.put_str_clipped(mut grid, x, y, label_width, label, ink)
+    let room = area.right() - start
+    if control.kind == .Input {
+        paint_editor(control.editor, mut grid, start, y, room, ink, focused)
+    } else {
+        let text = if control.kind == .Select { terminal.sanitize(control_value(control)) }
+            else if control.yes { "[Yes] No" } else { "Yes [No]" }
+        let _ = terminal.put_str_clipped(mut grid, start, y, room, text, ink)
+    }
+}
+
+// Visible control indices in paint order. Scroll just enough to keep focus in view.
+priv fn form_rows(form: Form, height: u64) -> Vec<u64> {
+    let rows = Vec.new<u64>()
+    if height == 0 { return rows }
+    let before = 0u64
+    for i: u64 in 0..form.current {
+        if form.controls[i].availability != .Hidden { before += 1 }
+    }
+    let skip = if form.current < form.controls.len() && before >= height { before - height + 1 } else { 0u64 }
+    for i: u64 in 0..form.controls.len() {
+        if form.controls[i].availability == .Hidden { continue }
+        if skip > 0 { skip -= 1; continue }
+        rows.push(i)
+        if rows.len() == height { break }
+    }
+    rows
+}
+
+priv fn form_height(inner: ui.tokens.Area) -> u64 {
+    let height = inner.h.to_u64()
+    if height > 1 { height - 1 } else { height }
+}
+
+priv fn paint_form_help(mut grid: terminal.Grid, inner: ui.tokens.Area, help: str, theme: Theme, depth: ColourDepth) {
+    if inner.h < 2 { return }
+    form_line(mut grid, inner, inner.bottom() - 1, help, adapt_style(terminal.style_fg(theme.muted), depth))
+}
+
+priv fn paint_form(
+    form: Form, mut grid: terminal.Grid, area: ui.tokens.Area, theme: Theme, depth: ColourDepth, active: bool,
+) {
+    terminal.set_cursor(mut grid, 0, 0, false)
+    let inner = form_container(mut grid, area, form.title, theme, depth)
+    if inner.is_empty() { return }
+    let rows = form_rows(form, form_height(inner))
+    for row: u64 in 0..rows.len() {
+        let index = rows[row]
+        paint_control(form.controls[index], mut grid, inner, inner.y.to_u64() + row,
+            theme, depth, active && index == form.current)
+    }
+    if active { paint_form_help(mut grid, inner, form.help(), theme, depth) }
+}
+
+pub fn Form.draw(
+    form: Form, mut grid: terminal.Grid, area: ui.tokens.Area,
+    theme: Theme = Theme {}, depth: ColourDepth = .TrueColor,
+) -> str {
+    paint_form(form, mut grid, area, theme, depth, true)
+    form.focus()
+}

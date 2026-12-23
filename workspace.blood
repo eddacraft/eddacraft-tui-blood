@@ -10,6 +10,7 @@ Workspace {
         "examples/weather",
         "examples/stream",
         "examples/runner_probe",
-        "examples/windows_probe"
+        "examples/windows_probe",
+        "examples/widgets"
     ]
 }
