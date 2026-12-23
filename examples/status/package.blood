@@ -1,0 +1,6 @@
+Package {
+    name: "status"
+    entry: "status.main"
+    caps: [.Env, .Stdio]
+    deps: [Dep { name: "eddatui", caps: [.Env], allow_ffi: true }]
+}

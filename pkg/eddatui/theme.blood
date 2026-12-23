@@ -1,0 +1,144 @@
+namespace eddatui
+
+@derive(Copy, Eq)
+pub enum ColourDepth { Mono, Ansi16, Ansi256, TrueColor }
+
+/// Resolve explicitly supplied environment values. An empty NO_COLOR counts.
+pub fn colour_depth(is_tty: bool, no_color: Option<str>, colorterm: Option<str>, term: Option<str>) -> ColourDepth {
+    if !is_tty || no_color is .Some(_) { return .Mono }
+    if term is .Some(t) {
+        if t == "" || t == "dumb" { return .Mono }
+    }
+    if colorterm is .Some(ct) {
+        if ct.eq_ignore_ascii_case("truecolor") || ct.eq_ignore_ascii_case("24bit") { return .TrueColor }
+    }
+    if term is .Some(t) {
+        if t.contains("256color") { return .Ansi256 }
+        return .Ansi16
+    }
+    .Mono
+}
+
+/// Override individual roles with Theme { accent: terminal.rgb(97, 163, 230) }.
+@derive(Copy, Eq)
+pub struct Theme {
+    pub fg: terminal.Color = terminal.rgb(235, 235, 235),
+    pub bg: terminal.Color = terminal.rgb(13, 13, 15),
+    pub accent: terminal.Color = terminal.rgb(217, 90, 0),
+    pub muted: terminal.Color = terminal.rgb(133, 133, 138),
+    pub error: terminal.Color = terminal.rgb(207, 94, 94),
+    pub success: terminal.Color = terminal.rgb(59, 151, 98),
+    pub warning: terminal.Color = terminal.rgb(208, 140, 56),
+    pub info: terminal.Color = terminal.rgb(97, 163, 230),
+}
+
+@derive(Copy)
+priv struct Swatch {
+    rgb: terminal.Color,
+    xterm: u8,
+    ansi: terminal.Color,
+}
+
+priv fn swatch(r: u8, g: u8, b: u8, xterm: u8, ansi: terminal.Color) -> Swatch {
+    Swatch { rgb: terminal.rgb(r, g, b), xterm, ansi }
+}
+
+// Rust 0.6.0 theme/depth.rs. The first 16 entries correspond to ANSI slots.
+priv fn brand(index: u8) -> Swatch {
+    let slot = terminal.ansi(index)
+    match index {
+        0 => swatch(42, 42, 46, 235, slot),
+        1 => swatch(207, 94, 94, 167, slot),
+        2 => swatch(59, 151, 98, 65, slot),
+        3 => swatch(208, 140, 56, 172, slot),
+        4 => swatch(97, 163, 230, 75, slot),
+        5 => swatch(176, 138, 218, 140, slot),
+        6 => swatch(0, 179, 194, 37, slot),
+        7 => swatch(183, 183, 186, 250, slot),
+        8 => swatch(133, 133, 138, 102, slot),
+        9 => swatch(235, 119, 117, 174, slot),
+        10 => swatch(86, 176, 121, 72, slot),
+        11 => swatch(235, 165, 83, 179, slot),
+        12 => swatch(124, 189, 255, 111, slot),
+        13 => swatch(201, 163, 245, 183, slot),
+        14 => swatch(60, 205, 220, 44, slot),
+        15 => swatch(235, 235, 235, 255, slot),
+        16 => swatch(13, 13, 15, 232, .Default),
+        17 => swatch(217, 90, 0, 166, terminal.ansi(3)),
+        _ => swatch(214, 126, 169, 175, terminal.ansi(13)),
+    }
+}
+
+priv fn channel_distance(a: u8, b: u8) -> u32 {
+    let d = a.to_i32() - b.to_i32()
+    (d * d).to_u32()
+}
+
+priv fn colour_distance(a: terminal.Color, b: terminal.Color) -> u32 {
+    if a is .Rgb { r, g, b: blue } {
+        if b is .Rgb { r: r2, g: g2, b: b2 } {
+            return channel_distance(r, r2) + channel_distance(g, g2) + channel_distance(blue, b2)
+        }
+    }
+    0xffffffff
+}
+
+priv fn cube_level(n: u8) -> u8 {
+    if n == 0 { 0 } else { 55 + 40 * n }
+}
+
+priv fn xterm_rgb(index: u8) -> terminal.Color {
+    if index < 16 { return brand(index).rgb }
+    if index >= 232 {
+        let v: u8 = 8 + (index - 232) * 10
+        return terminal.rgb(v, v, v)
+    }
+    let i = index - 16
+    terminal.rgb(cube_level(i / 36), cube_level((i / 6) % 6), cube_level(i % 6))
+}
+
+priv fn map_rgb(rgb: terminal.Color, depth: ColourDepth) -> terminal.Color {
+    let best: u32 = 0xffffffff
+    let colour: terminal.Color = .Default
+    for i: u8 in 0..19 {
+        let candidate = brand(i)
+        if rgb == candidate.rgb {
+            return if depth == .Ansi256 { terminal.palette(candidate.xterm) } else { candidate.ansi }
+        }
+        // Only exact Ember maps to yellow by the accent rule.
+        if depth == .Ansi16 && i != 17 {
+            let d = colour_distance(rgb, candidate.rgb)
+            if d < best { best = d; colour = candidate.ansi }
+        }
+    }
+    if depth == .Ansi256 {
+        for i: u64 in 16..256 {
+            let d = colour_distance(rgb, xterm_rgb(i.to_u8()))
+            if d < best { best = d; colour = terminal.palette(i.to_u8()) }
+        }
+    }
+    colour
+}
+
+pub fn adapt_colour(colour: terminal.Color, depth: ColourDepth) -> terminal.Color {
+    if depth == .TrueColor { return colour }
+    if depth == .Mono { return .Default }
+    match colour {
+        .Rgb { .. } => map_rgb(colour, depth),
+        .Palette { idx } => if depth == .Ansi16 {
+            if idx < 16 { terminal.ansi(idx) } else { map_rgb(xterm_rgb(idx), depth) }
+        } else { colour },
+        _ => colour,
+    }
+}
+
+pub fn adapt_style(source: terminal.Style, depth: ColourDepth) -> terminal.Style {
+    let attr = source.attr
+    if (depth == .Mono || depth == .Ansi16) && source.fg == brand(17).rgb {
+        attr = terminal.attr_with(attr, terminal.ATTR_BOLD)
+    }
+    if depth == .Mono && adapt_colour(source.bg, .Ansi16) != .Default {
+        attr = terminal.attr_with(attr, terminal.ATTR_REVERSE)
+    }
+    terminal.style_full(adapt_colour(source.fg, depth), adapt_colour(source.bg, depth), attr)
+}

@@ -2,9 +2,9 @@
 
 ## Overview
 
-The [headless example](../examples/label) renders a label through the public
-Blood API. The next foundation steps add replayable frame comparisons,
-contribution checks and a themed status screen.
+The [status screen](../examples/status) renders through the public Blood
+API. The [frame harness](../docs/frames.md) compares styled cells, cursor
+and focus. The [dashboard parser](../docs/spec.md) checks component graphs.
 
 ## Problem & Success Criteria
 
@@ -12,7 +12,7 @@ A small demo can draw a convincing screen while hiding failures in streaming
 text, resizing or terminal recovery. We will use these checks to judge the port.
 
 - [x] A separate Blood application renders the example through the public API.
-- [ ] Replaying the same input and clock trace yields the same styled cells and focus.
+- [x] Replaying the same input and clock trace yields the same styled cells and focus.
 - [ ] Streaming text, a data-bound dashboard and a graph probe have reproducible results.
 - [ ] Every claimed interactive platform has native input and teardown evidence.
 - [ ] A clean installation reproduces the documented examples and limitations.
@@ -51,13 +51,13 @@ the underlying toolkit already provides a primitive.
 | Capability | APS items | Current parity |
 | --- | --- | --- |
 | Styled snapshots and headless tests | BASE-002 | [Partial](../docs/frames.md). Owned cells, focus, cursor and timed events. Two Rust crops checked, full-screen parity unverified. |
-| Theme overrides, colour depth, shell and status badges | BASE-004 | Missing |
+| Theme overrides, colour depth, shell and status badges | BASE-004 | [Partial](../pkg/eddatui/shell_tests.blood). Two themes and four colour depths. The example covers three status badges. |
 | Terminal detection, session lifecycle and recovery | TERM-001, TERM-003 | Missing |
 | Screen navigation, keyboard, paste, mouse and wake handling | TERM-002 | Missing |
 | Optional CLI runner and plain output | TERM-004 | Missing |
 | OSC 7501 program status | TERM-005 | Missing |
 | Streaming text, cached layout and exclusions | TEXT-001, TEXT-002, TEXT-003 | Missing |
-| JSON graph validation, binding and sanitisation | SPEC-001, SPEC-002 | Missing |
+| JSON graph validation, binding and sanitisation | SPEC-001, SPEC-002 | [Partial](../pkg/eddatui/spec_tests.blood). Three templates and catalogue names validated. Binding and sanitisation remain open. |
 | Custom components, responsive catalogue and charts | SPEC-003, SPEC-004 | Missing |
 | Graph layout, selection, viewport and graph changes | FLOW-001, FLOW-002, FLOW-003 | Missing |
 | Forms, wrappers, modals and overlays | KIT-001 | Missing |

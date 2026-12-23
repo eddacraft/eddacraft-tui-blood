@@ -1,0 +1,146 @@
+namespace eddatui
+
+/// A flat component graph. Children refer to element IDs in display order.
+pub struct RenderSpec {
+    pub title: str,
+    pub description: Option<str> = .None,
+    pub version: str,
+    pub root: str,
+    pub elements: Map<str, SpecElement>,
+}
+
+pub struct SpecElement {
+    pub component: str,
+    pub props: std.json.Value = .Object { keys: std.buf.new<str>(), values: std.buf.new<std.json.Value>() },
+    pub children: Vec<str> = Vec.new<str>(),
+    pub visible: std.json.Value = .Null,
+}
+
+/// Parse errors identify a JSON byte offset or the offending schema field.
+@derive(std.Show)
+pub struct SpecError {
+    pub message: str,
+}
+
+// Schema fields are unique. Arbitrary IDs and JSON property names are map keys.
+priv fn spec_fields(obj: std.json.Value, fields: Vec<str>, path: str) fails { SpecError } {
+    let .Object { keys, .. } = obj else {
+        if path.is_empty() { fail SpecError { message: "document must be an object" } }
+        fail SpecError { message: "expected object at $path" }
+    }
+    let seen = Set.new<str>()
+    for i: u64 in 0..keys.len() {
+        let key = keys.get(i)
+        if fields.contains(key) && !seen.insert(key.clone()) {
+            fail SpecError { message: "duplicate $path$key" }
+        }
+    }
+}
+
+// Retain the last value of each key, including inside nested display data.
+// Recursion is bounded by the standard JSON decoder's nesting limit.
+priv fn spec_value(v: std.json.Value) -> std.json.Value {
+    match v {
+        .Object { keys, values } => {
+            let indices = Map.new<str, u64>()
+            for i: u64 in 0..keys.len() {
+                indices.insert(keys.get(i).clone(), i)
+            }
+            let names = std.buf.new<str>()
+            let members = std.buf.new<std.json.Value>()
+            for i: u64 in 0..keys.len() {
+                if (indices.get(keys.get(i)) ?? 0) == i {
+                    names.push(keys.get(i).clone())
+                    members.push(spec_value(values.get(i)))
+                }
+            }
+            .Object { keys: names, values: members }
+        },
+        .List { items } => {
+            let values = std.buf.new<std.json.Value>()
+            for i: u64 in 0..items.len() {
+                values.push(spec_value(items.get(i)))
+            }
+            .List { items: values }
+        },
+        _ => v.clone(),
+    }
+}
+
+priv fn spec_string(obj: std.json.Value, key: str, path: str) -> str fails { SpecError } {
+    let .Some(field) = obj.get_view(key) else { fail SpecError { message: "missing $path$key" } }
+    let .Some(value) = field.as_str() else { fail SpecError { message: "$path$key must be a string" } }
+    value
+}
+
+priv fn spec_element(id: str, node: std.json.Value) -> SpecElement fails { SpecError } {
+    spec_fields(node, ["type", "props", "children", "visible"], "elements.$id.")?
+    let component = spec_string(node, "type", "elements.$id.")?
+    let element = SpecElement { component }
+    if node.get_view("props") is .Some(props) {
+        if !props.is_object() { fail SpecError { message: "elements.$id.props must be an object" } }
+        element.props = spec_value(props)
+    }
+    if node.get_view("children") is .Some(children) {
+        let .List { items } = children else { fail SpecError { message: "elements.$id.children must be an array" } }
+        for i: u64 in 0..items.len() {
+            let .Some(name) = items.get(i).as_str() else {
+                fail SpecError { message: "elements.$id.children[$i] must be a string" }
+            }
+            element.children.push(name)
+        }
+    }
+    if node.get_view("visible") is .Some(condition) {
+        element.visible = spec_value(condition)
+    }
+    element
+}
+
+/// Decode the wire shape without requiring a catalogue or any display data.
+pub fn parse_spec(source: str) -> RenderSpec fails { SpecError } {
+    let doc = try { std.json.Value.parse(source)? } catch {
+        std.json.Bad { at, expected, .. } => fail SpecError { message: "JSON at byte $at expected $expected" }
+    }
+    spec_fields(doc, ["title", "version", "description", "root", "elements"], "")?
+    let title = spec_string(doc, "title", "")?
+    let version = spec_string(doc, "version", "")?
+    let root = spec_string(doc, "root", "")?
+    let spec = RenderSpec { title, version, root, elements: Map.new<str, SpecElement>() }
+    if doc.get_view("description") is .Some(description) {
+        if !description.is_null() {
+            spec.description = .Some(spec_string(doc, "description", "")?)
+        }
+    }
+    let .Some(entries) = doc.get_view("elements") else { fail SpecError { message: "missing elements" } }
+    let .Object { keys, values } = entries else { fail SpecError { message: "elements must be an object" } }
+    for i: u64 in 0..keys.len() {
+        spec.elements.insert(keys.get(i).clone(), spec_element(keys.get(i), values.get(i))?)
+    }
+    spec
+}
+
+/// Serialize names and strings using the standard JSON encoder.
+pub fn RenderSpec.encode(spec: RenderSpec) -> str {
+    let out = std.json.Writer.new()
+    out.begin_object()
+    out.field_str("title", spec.title)
+    out.field_opt("description", spec.description)
+    out.field_str("version", spec.version)
+    out.field_str("root", spec.root)
+    out.key("elements")
+    out.begin_object()
+    spec.elements.for_each() { id, element =>
+        out.key(id)
+        out.begin_object()
+        out.field_str("type", element.component)
+        out.field("props", element.props)
+        out.field("children", element.children)
+        if !element.visible.is_null() {
+            out.field("visible", element.visible)
+        }
+        out.end_object()
+    }
+    out.end_object()
+    out.end_object()
+    out.finish()
+}

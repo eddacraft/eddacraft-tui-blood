@@ -1,0 +1,56 @@
+namespace eddatui
+
+@derive(Copy, Eq)
+pub enum Chrome { Plain, Branded }
+
+/// The full-width rows available for application content.
+@derive(Copy, Eq)
+pub struct ContentArea {
+    pub top: u64,
+    pub cols: u64,
+    pub rows: u64,
+}
+
+/// Read captured text without trailing ASCII blanks or continuation cells.
+pub fn Frame.row(frame: Frame, row: u64) -> str {
+    if row >= frame.rows { return "" }
+    let start = row * frame.cols
+    let end = start + frame.cols
+    while end > start && frame.cells[end - 1].text == " " { end -= 1 }
+    let line = ""
+    for i: u64 in start..end { line.push(frame.cells[i].text) }
+    line
+}
+
+priv fn render_footer(mut grid: terminal.Grid, hints: str, logo: str, style: terminal.Style) {
+    let y = grid.rows - 1
+    let width = logo.str_width()
+    let x = if width < grid.cols { grid.cols - width } else { 0u64 }
+    if x > 2 {
+        let _ = terminal.put_str_clipped(mut grid, 0, y, x - 2, terminal.sanitize(hints), style)
+    }
+    let _ = terminal.put_str(mut grid, x, y, logo, style)
+}
+
+/// Paint chrome onto a cleared grid and reserve the rows between header and footer.
+pub fn render_shell(
+    mut grid: terminal.Grid, title: str, hints: str, theme: Theme, chrome: Chrome, depth: ColourDepth,
+) -> ContentArea {
+    if grid.rows == 0 || grid.cols == 0 {
+        return ContentArea { top: 0, cols: grid.cols, rows: 0 }
+    }
+    let branded = chrome == .Branded
+    let brand_name = if branded { "[■] eddacraft" } else { "eddacraft" }
+    let accent = adapt_style(terminal.style_full(theme.accent, .Default, terminal.ATTR_BOLD), depth)
+    let muted = adapt_style(terminal.style_fg(theme.muted), depth)
+    let text = adapt_style(terminal.style_fg(theme.fg), depth)
+    let x = terminal.put_str(mut grid, 0, 0, brand_name, accent)
+    let title_x = terminal.put_str(mut grid, x, 0, " > ", muted)
+    let _ = terminal.put_str(mut grid, title_x, 0, terminal.sanitize(title), text)
+    if grid.rows < 2 {
+        return ContentArea { top: 1, cols: grid.cols, rows: 0 }
+    }
+    let logo = if branded { "[■] e d d a c r a f t" } else { "[ ] eddacraft" }
+    render_footer(mut grid, hints, logo, muted)
+    ContentArea { top: 1, cols: grid.cols, rows: grid.rows - 2 }
+}
