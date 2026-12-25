@@ -28,7 +28,7 @@ class Observation:
 def observe(trace):
     start = time.monotonic_ns()
     run = subprocess.run(
-        [BINARY], env=dict(os.environ, EDDATUI_QUALIFY=trace),
+        [BINARY], env=dict(os.environ, EDDATUI_QUALIFY=trace, EDDATUI_COMPARE=""),
         stdin=subprocess.DEVNULL, capture_output=True, check=True, timeout=10,
     )
     elapsed = time.monotonic_ns() - start
@@ -42,6 +42,12 @@ def observe(trace):
     wall, cpu, rss = int(wall_ns), int(cpu_ns), int(rss_kib)
     if wall < 1_000_000_000 or cpu < 0 or rss <= 0:
         raise ValueError(f"{trace}: invalid idle or memory observation")
+    times, sizes = parse_samples(trace, lines, run.stdout, elapsed - wall)
+    return Observation(times, sizes, run.stdout, wall, cpu, rss, elapsed)
+
+
+def parse_samples(trace, lines, output, elapsed_ns):
+    """Check both Linux observers against their actual pipe output and wall time."""
     if len(lines) != FRAMES:
         raise ValueError(f"{trace}: expected {FRAMES} samples, got {len(lines)}")
     times, sizes = [], []
@@ -51,9 +57,9 @@ def observe(trace):
             raise ValueError(f"{trace}: invalid sample {i}: {line}")
         times.append(int(ns))
         sizes.append(int(size))
-    if sum(sizes) != len(run.stdout) or sum(times) + wall > elapsed:
+    if sum(sizes) != len(output) or sum(times) > elapsed_ns:
         raise ValueError(f"{trace}: inconsistent output or timing")
-    return Observation(times, sizes, run.stdout, wall, cpu, rss, elapsed)
+    return times, sizes
 
 
 def main():

@@ -1,0 +1,39 @@
+namespace dashboard
+
+priv fn warning_list() -> eddatui.SpecComponent<eddatui.Theme> {
+    eddatui.SpecComponent<eddatui.Theme> { paint: paint_warnings, layout: leaf }
+}
+
+priv fn leaf(mut _theme: eddatui.Theme, _props: std.json.Value, _area: eddatui.SpecArea, _count: u64) -> Vec<eddatui.SpecArea> {
+    Vec.new<eddatui.SpecArea>()
+}
+
+priv fn field(item: std.json.Value, name: str) -> str {
+    let .Some(value) = item.get_view(name) else { return "" }
+    value.as_str() ?? ""
+}
+
+priv fn paint_warnings(mut theme: eddatui.Theme, props: std.json.Value, area: eddatui.SpecArea, mut grid: terminal.Grid) {
+    let .Some(items) = props.get_view("warnings") else { return }
+    if !items.is_array() { return }
+    for row: u64 in 0..std.num.min(items.len(), area.height) {
+        let y = area.y + row
+        if row + 1 == area.height && items.len() > area.height {
+            let hidden = items.len() - row
+            let _ = terminal.put_str_clipped(mut grid, area.x, y, area.width, "… $hidden more", terminal.style_fg(theme.muted))
+            break
+        }
+        let .Some(item) = items.at_view(row) else { break }
+        let severity = field(item, "severity")
+        let error = severity == "high" || severity == "critical" || severity == "error"
+        let warning = severity == "medium" || severity == "warning" || severity == "warn"
+        let tag = if error { "[ ERR ]" } else if warning { "[ WARN ]" } else { "[ i ]" }
+        let ink = if error { theme.error } else if warning { theme.warning } else { theme.info }
+        let location = field(item, "location")
+        if location.is_empty() { location = field(item, "file") }
+        let message = field(item, "message")
+        let line = "$tag $message"
+        if !location.is_empty() { line.push("  $location") }
+        let _ = terminal.put_str_clipped(mut grid, area.x, y, area.width, line, terminal.style_fg(ink))
+    }
+}

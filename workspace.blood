@@ -8,6 +8,7 @@ Workspace {
         "examples/graph_probe",
         "examples/event_probe",
         "examples/weather",
+        "examples/dashboard",
         "examples/stream",
         "examples/runner_probe",
         "examples/windows_probe",

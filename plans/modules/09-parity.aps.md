@@ -24,6 +24,8 @@ Publishing a release remains separate.
 - **Validation:** `python3 tests/dashboard.py` and the integrated checks and observations in the verification mapping.
 - **Dependencies:** SPEC-004, BASE-002
 - Verification mapping: plans/verification/PAR-001.md
+- **Files:** examples/dashboard, tests/dashboard.{py,rs}, tests/reference.py, tests/reference/Cargo.lock, workspace.blood, docs/dashboard.md
+- **Evidence:** The [gate summary comparison](../../docs/dashboard.md) found 814 differing cells at 160 × 64 and 116 at 40 × 16 on first paint. Replay changed the data and cleared the warning list. Styles remain unverified.
 - **Status:** In Progress
 
 ### PAR-002: Measure matched Rust and Blood workloads
@@ -33,6 +35,8 @@ Publishing a release remains separate.
 - **Validation:** `python3 tests/compare.py` and the integrated checks and observations in the verification mapping.
 - **Dependencies:** QUAL-002
 - Verification mapping: plans/verification/PAR-002.md
+- **Files:** examples/qualify, tests/{qualify,compare}.py, tests/compare.rs, docs/compare.md
+- **Evidence:** Both implementations replayed [three 40-frame workloads](../../docs/compare.md). Streaming text matched. Scrolling and overlay text differed on each frame. ANSI bytes differed on every trace.
 - **Status:** In Progress
 
 ### PAR-003: Navigate a 250-node graph
