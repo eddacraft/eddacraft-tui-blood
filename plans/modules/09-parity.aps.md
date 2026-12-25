@@ -1,0 +1,63 @@
+# Parity with the Rust library
+
+| ID | Priority | Status |
+| --- | --- | --- |
+| PAR | high | Ready |
+
+**Last reviewed:** 2026-12-26
+
+## Purpose
+
+Measure consumer behaviour and expand the tested range of the Blood library.
+
+## In Scope
+
+Dashboard rendering, shared workloads, graph scale, reusable controls and native runners.
+Publishing a release remains separate.
+
+## Work Items
+
+### PAR-001: Compare a bound dashboard with Rust
+
+- **Intent:** Render a consumer dashboard in both libraries and make lost data visible.
+- **Expected Outcome:** Exercise heading, badge, metrics, rows and custom warnings. Quantify frame differences at two sizes. Keep consumer files external.
+- **Validation:** `python3 tests/dashboard.py` and the integrated checks and observations in the verification mapping.
+- **Dependencies:** SPEC-004, BASE-002
+- Verification mapping: plans/verification/PAR-001.md
+- **Status:** In Progress
+
+### PAR-002: Measure matched Rust and Blood workloads
+
+- **Intent:** Make an honest comparison of rendering costs.
+- **Expected Outcome:** Measure latency, CPU, memory and bytes on streaming, scrolling and overlay traces. Publish reproducible observations and limits.
+- **Validation:** `python3 tests/compare.py` and the integrated checks and observations in the verification mapping.
+- **Dependencies:** QUAL-002
+- Verification mapping: plans/verification/PAR-002.md
+- **Status:** In Progress
+
+### PAR-003: Navigate a 250-node graph
+
+- **Intent:** Match the reference impact graph node budget.
+- **Expected Outcome:** Render and navigate a generated connected graph at the limit. Preserve bounded layout failure and reversible changes.
+- **Validation:** `blood test` and the integrated checks and observations in the verification mapping.
+- **Dependencies:** FLOW-003
+- Verification mapping: plans/verification/PAR-003.md
+- **Status:** Ready
+
+### PAR-004: Extend themes, widget composition and session ownership
+
+- **Intent:** Let consumers share a terminal safely and reuse themed primitives.
+- **Expected Outcome:** Cover eight reference badges, an unbranded theme and generic widget wrappers. Support scoped reuse while keeping the original nested-open refusal.
+- **Validation:** `blood test` and the integrated checks and observations in the verification mapping.
+- **Dependencies:** BASE-004, KIT-001, TERM-003
+- Verification mapping: plans/verification/PAR-004.md
+- **Status:** Ready
+
+### PAR-005: Exercise native runners beyond Linux x86-64
+
+- **Intent:** Measure actual support for ARM64, macOS and Windows.
+- **Expected Outcome:** Run hosted checks on the available targets and identify exactly what was compiled and executed. Preserve unsupported and untested cases.
+- **Validation:** `blood check` and the integrated checks and observations in the verification mapping.
+- **Dependencies:** QUAL-002
+- Verification mapping: plans/verification/PAR-005.md
+- **Status:** Ready
