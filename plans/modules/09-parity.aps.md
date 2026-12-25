@@ -50,7 +50,8 @@ Publishing a release remains separate.
 - Verification mapping: plans/verification/PAR-003.md
 - **Files:** pkg/eddatui/graph{,_detail,_draw,_scale_tests}.blood, docs/{graph,history}.md
 - **Evidence:** The [scale tests](../../pkg/eddatui/graph_scale_tests.blood) reach the last of 250 nodes, restore exact views through history and elision, and preserve state on both node and layout rejection. The [separate probe](../../docs/graph.md) retains its earlier limit.
-- **Status:** In Progress
+- **Integration:** [PR #21](https://github.com/eddacraft/eddacraft-tui-blood/pull/21) at `aa765f6`.
+- **Status:** Complete
 
 ### PAR-004: Extend themes, widget composition and session ownership
 
@@ -61,7 +62,8 @@ Publishing a release remains separate.
 - Verification mapping: plans/verification/PAR-004.md
 - **Files:** pkg/eddatui/{theme,status,shell,toast,wrapper,session}*, examples/session_probe, tests/terminal_session.py, docs/{theme,shell,session,forms,wrappers}.md
 - **Evidence:** The [status tests](../../pkg/eddatui/status_tests.blood) cover eight meanings and the Failed synonym. [Two widget bodies](../../pkg/eddatui/wrapper_tests.blood) check composition. [PTY transcripts](../../tests/terminal_session.py) check nested reuse with mouse off and on, independent entry refusal and restoration.
-- **Status:** In Progress
+- **Integration:** [PR #21](https://github.com/eddacraft/eddacraft-tui-blood/pull/21) at `aa765f6`.
+- **Status:** Complete
 
 ### PAR-005: Exercise native runners beyond Linux x86-64
 
@@ -70,4 +72,4 @@ Publishing a release remains separate.
 - **Validation:** `blood check` and the integrated checks and observations in the verification mapping.
 - **Dependencies:** QUAL-002
 - Verification mapping: plans/verification/PAR-005.md
-- **Status:** Ready
+- **Status:** In Progress
