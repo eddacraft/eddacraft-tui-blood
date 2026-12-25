@@ -1,0 +1,61 @@
+namespace eddatui
+
+priv fn check_badge(status: Status, text: str, ink: terminal.Style, theme: Theme, depth: ColourDepth) {
+    let grid = terminal.new_grid(24, 3)
+    let area = ContentArea { top: 1, cols: 24, rows: 1 }
+    status_badge(mut grid, area, 0, status, theme, depth)
+    let frame = capture(grid, "")
+    assert frame.row(1) == text
+    assert frame.row(0) == "" && frame.row(2) == ""
+    assert frame.cells[24].style == adapt_style(ink, depth)
+    assert frame.cells[24 + text.len() - 1].style == frame.cells[24].style
+}
+
+test "shell_theme PAR-STYLE@2 Rust markers, legacy Failed and semantic overrides" {
+    let custom = Theme {
+        bg: terminal.ansi(4), success: terminal.ansi(5), error: terminal.ansi(6),
+        warning: terminal.ansi(2), info: terminal.ansi(3), muted: terminal.ansi(7),
+    }
+    for theme in [Theme {}, custom, unbranded_theme()] {
+        for depth in [ColourDepth.Mono, ColourDepth.Ansi16, ColourDepth.Ansi256, ColourDepth.TrueColor] {
+            let ok = terminal.style_full(theme.success, .Default, terminal.ATTR_BOLD)
+            let error = terminal.style_full(theme.error, .Default, terminal.ATTR_BOLD)
+            let warning = terminal.style_full(theme.warning, .Default, terminal.ATTR_BOLD)
+            let info = terminal.style_full(theme.info, .Default, terminal.ATTR_BOLD)
+            let muted = terminal.style_fg(theme.muted)
+            let blocked = terminal.style_full(theme.bg, theme.error, terminal.ATTR_BOLD)
+            check_badge(.Success, "[ OK ] Passed", ok, theme, depth)
+            check_badge(.Error, "[ ERR ] Failed", error, theme, depth)
+            check_badge(.Failed, "[ ERR ] Failed", error, theme, depth)
+            check_badge(.Warning, "[ WARN ] Warning", warning, theme, depth)
+            check_badge(.Info, "[ i ] Info", info, theme, depth)
+            check_badge(.Running, "[ .. ] Running", info, theme, depth)
+            check_badge(.Skipped, "[ N/A ] Skipped", muted, theme, depth)
+            check_badge(.Blocked, "[ BLOCKED ] Blocked", blocked, theme, depth)
+            check_badge(.Unknown, "[ ?? ] Unknown", muted, theme, depth)
+        }
+    }
+}
+
+test "shell_theme PAR-STYLE@2 label overrides are bounded and sanitised" {
+    let grid = terminal.new_grid(20, 1)
+    let area = ContentArea { top: 0, cols: 14, rows: 1 }
+    status_badge(mut grid, area, 0, .Running, Theme {}, .Mono, "Sync\x1b[31m job")
+    assert capture(grid, "").row(0) == "[ .. ] Sync jo"
+}
+
+test "shell_theme PAR-STYLE@2 unbranded chrome keeps only title and hints" {
+    let neutral = unbranded_theme()
+    assert neutral.accent == terminal.ansi(6)
+    assert neutral.fg == .Default && neutral.bg == .Default
+    for depth in [ColourDepth.Mono, ColourDepth.Ansi16, ColourDepth.Ansi256, ColourDepth.TrueColor] {
+        for chrome in [Chrome.Plain, Chrome.Branded, Chrome.Unbranded] {
+            let screen = status_screen(40, 6, neutral, chrome, depth)
+            assert screen.row(0) == "Status" && screen.row(5) == "q quit"
+            assert screen.cells[0].style == adapt_style(terminal.style_full(terminal.ansi(6), .Default, terminal.ATTR_BOLD), depth)
+            assert screen.cells[200].style == adapt_style(terminal.style_fg(terminal.ansi(8)), depth)
+        }
+        let screen = status_screen(40, 6, Theme {}, .Unbranded, depth)
+        assert screen.row(0) == "Status" && screen.row(5) == "q quit"
+    }
+}

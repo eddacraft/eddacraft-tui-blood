@@ -59,6 +59,8 @@ Publishing a release remains separate.
 - **Validation:** `blood test` and the integrated checks and observations in the verification mapping.
 - **Dependencies:** BASE-004, KIT-001, TERM-003
 - Verification mapping: plans/verification/PAR-004.md
+- **Files:** pkg/eddatui/{theme,status,shell,toast,wrapper,session}*, examples/session_probe, tests/terminal_session.py, docs/{theme,shell,session,forms,wrappers}.md
+- **Evidence:** The [status tests](../../pkg/eddatui/status_tests.blood) cover eight meanings and the Failed synonym. [Two widget bodies](../../pkg/eddatui/wrapper_tests.blood) check composition. [PTY transcripts](../../tests/terminal_session.py) check nested reuse with mouse off and on, independent entry refusal and restoration.
 - **Status:** In Progress
 
 ### PAR-005: Exercise native runners beyond Linux x86-64

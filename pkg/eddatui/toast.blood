@@ -3,7 +3,7 @@ namespace eddatui
 @derive(Copy, Eq)
 pub enum ToastSeverity { Info, Success, Error, Warning, Running, Skipped, Blocked, Unknown }
 
-priv fn ToastSeverity.marker(severity: ToastSeverity) -> str {
+pub fn ToastSeverity.marker(severity: ToastSeverity) -> str {
     match severity {
         .Info => "[ i ]",
         .Success => "[ OK ]",
@@ -16,15 +16,17 @@ priv fn ToastSeverity.marker(severity: ToastSeverity) -> str {
     }
 }
 
-priv fn ToastSeverity.style(severity: ToastSeverity, theme: Theme) -> terminal.Style {
-    match severity {
-        .Info | .Running => terminal.style_full(theme.info, .Default, terminal.ATTR_BOLD),
-        .Success => terminal.style_full(theme.success, .Default, terminal.ATTR_BOLD),
-        .Error => terminal.style_full(theme.error, .Default, terminal.ATTR_BOLD),
-        .Warning => terminal.style_full(theme.warning, .Default, terminal.ATTR_BOLD),
-        .Skipped | .Unknown => terminal.style_fg(theme.muted),
-        .Blocked => terminal.style_full(theme.bg, theme.error, terminal.ATTR_BOLD),
+pub fn ToastSeverity.style(severity: ToastSeverity, theme: Theme) -> terminal.Style {
+    let role: Role = match severity {
+        .Info | .Running => .Info,
+        .Success => .Success,
+        .Error => .Error,
+        .Warning => .Warning,
+        .Blocked => .Blocked,
+        .Skipped => .Muted,
+        .Unknown => .Unknown,
     }
+    theme.role_style(role)
 }
 
 pub struct Toast {

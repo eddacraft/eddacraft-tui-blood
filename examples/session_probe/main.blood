@@ -37,6 +37,14 @@ priv fn graph_visit(mut calls: u64, mut host: terminal.Host) -> bool
     calls == 1
 }
 
+priv fn nested_visit(mut calls: u64, mut host: terminal.Host) -> bool
+    needs { terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {
+    calls += 1
+    assert host.write(b"inner")
+    wait_for_key(mut host)
+    host.options().mouse
+}
+
 priv fn exercise(mut host: terminal.Host, mode: str)
     needs { terminal.HostSys, std.os.Libc, std.os.ExitCleanup, std.sys.Env } {
     assert host.write(b"active")
@@ -45,6 +53,19 @@ priv fn exercise(mut host: terminal.Host, mode: str)
         let calls = 0u64
         let inner = eddatui.graph_session(mut calls, graph_visit)
         assert inner == .Failed { code: std.os.EBUSY } && calls == 0
+        assert host.write(b"outer")
+    }
+    if mode == "reuse" || mode == "reuse_mouse" {
+        wait_for_key(mut host)
+        let calls = 0u64
+        let ok = eddatui.reuse_session(mut host, mut calls, nested_visit)
+        assert ok == (mode == "reuse_mouse") && calls == 1
+        assert refusal(eddatui.open_session(mode != "reuse_mouse")) == std.os.EBUSY
+        let inactive = terminal.host_open_fds(0, 1, terminal.HostOptions {})
+        let active = inactive.is_tty()
+        let accepted = eddatui.reuse_session(mut inactive, mut calls, nested_visit)
+        let code = terminal.Host.close(move inactive)
+        assert !active && !accepted && calls == 1 && code == std.os.EBUSY
         assert host.write(b"outer")
     }
     if mode == "owner" || mode == "mouse" {
@@ -87,7 +108,7 @@ pub fn main() needs { std.sys.Env, std.sys.Stdio }
             let buf = std.bytes.Bytes.new()
             assert std.sys.Stdio.read_in(mut buf)? == 1
         }
-        let session = eddatui.open_session(mode == "mouse")
+        let session = eddatui.open_session(mode == "mouse" || mode == "reuse_mouse")
         match move session {
             .Active { host } => {
                 exercise(mut host, mode)

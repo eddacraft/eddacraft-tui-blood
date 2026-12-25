@@ -80,10 +80,14 @@ host bindings. Copy the grants for the code you use.
 - The Blood workspace resolves all four direct library dependencies.
   There are no Cargo feature switches. Applications opt into terminal
   entry, the CLI runner and graphics at the call site.
-- Keep one active [session](docs/session.md). Where Rust can
-  [share nested guards](https://github.com/eddacraft/eddacraft-tui/blob/694ef32d9cdef586d4d8a3bcb242318320c90c07/src/lifecycle.rs#L53-L61),
-  Blood rejects nested entry with `EBUSY`. Pass the host to nested
-  screens and close it once at the owning boundary.
+- Keep one active [session](docs/session.md). Nested screens can call
+  `reuse_session` with the owner's host. The owner closes it once.
+  A second open still returns `EBUSY`. Rust supports
+  [nested guards](https://github.com/eddacraft/eddacraft-tui/blob/694ef32d9cdef586d4d8a3bcb242318320c90c07/src/lifecycle.rs#L53-L61).
+- Use [semantic styles and badges](docs/theme.md) or opt out of branding.
+  When updating a Blood application, extend exhaustive matches on
+  `Status` and `Chrome` for the new variants. The original `.Failed`
+  renders the same badge as `.Error`.
 - [Renderer registration](docs/components.md#register-and-validate)
   returns false on duplicate names and preserves the original renderer.
   The [catalogue](docs/catalogue.md) includes a placeholder for HeatMap.
@@ -111,6 +115,8 @@ for the earlier experiments.
   with a caller-supplied clock.
 - [Render a responsive dashboard](docs/catalogue.md) with the built-in
   components and charts. HeatMap is a placeholder.
+- [Wrap any widget](docs/wrappers.md) to hide, dim or pad it while
+  respecting the current clip.
 - [Build a form](docs/forms.md) with keyboard focus, modal dialogs and
   a searchable command palette.
 - [Browse a table, tree or log](docs/navigation.md) while keeping

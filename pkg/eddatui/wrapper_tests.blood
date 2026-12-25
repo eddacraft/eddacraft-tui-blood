@@ -1,0 +1,107 @@
+namespace eddatui
+
+priv struct PaintTrace {
+    calls: u64 = 0,
+    area: ui.tokens.Area = ui.tokens.Area.zero(),
+}
+
+priv fn paint_word(mut trace: PaintTrace, mut grid: terminal.Grid, move area: ui.tokens.Area) {
+    trace.calls += 1
+    trace.area = area
+    let style = terminal.style_full(terminal.ansi(2), terminal.ansi(5), terminal.ATTR_BOLD)
+    let _ = terminal.put_str(mut grid, area.x.to_u64(), area.y.to_u64(), "界A", style)
+}
+
+priv fn paint_rule(mut trace: PaintTrace, mut grid: terminal.Grid, move area: ui.tokens.Area) {
+    trace.calls += 1
+    trace.area = area
+    // Deliberately overshoot the pane in both directions.
+    terminal.hline(mut grid, 0, area.bottom() - 1, grid.cols, .Single, terminal.style_fg(terminal.ansi(4)))
+}
+
+priv fn check_wrapper(body: (mut PaintTrace, mut terminal.Grid, move ui.tokens.Area) -> (), word: bool) {
+    let grid = terminal.new_grid(12, 8)
+    let area = terminal.rect(1, 1, 10, 6)
+    let inner = terminal.rect(3, 2, 5, 3)
+    let padding = Padding { top: 1, left: 2, right: 3, bottom: 2 }
+    let trace = PaintTrace {}
+    let _ = terminal.put_str(mut grid, 0, 3, "abce", terminal.style_fg(terminal.ansi(6)))
+    let before = capture(grid, "")
+    let hidden = Wrapper { visible: false, enabled: false, padding }
+    hidden.draw(mut grid, area, mut trace, body)
+    assert trace.calls == 0 && capture(grid, "") == before
+    let enabled = Wrapper { padding }
+    enabled.draw(mut grid, area, mut trace, body)
+    assert trace.calls == 1 && trace.area == inner
+    let live = capture(grid, "")
+    if word {
+        assert live.row(2) == "   界A"
+        assert live.cells[27].width == 2 && live.cells[28].width == 0
+        assert live.cells[27].style == terminal.style_full(terminal.ansi(2), terminal.ansi(5), terminal.ATTR_BOLD)
+    } else {
+        assert live.row(4) == "   ─────"
+    }
+    terminal.commit(mut grid)
+    let disabled = Wrapper { enabled: false, padding }
+    disabled.draw(mut grid, area, mut trace, body)
+    assert trace.calls == 2 && trace.area == inner
+    let dim = capture(grid, "")
+    for y: u64 in 0..8 {
+        for x: u64 in 0..12 {
+            let i = y * 12 + x
+            if inner.contains(x, y) {
+                let old = live.cells[i].style
+                assert dim.cells[i].style == terminal.style_full(old.fg, old.bg, terminal.attr_with(old.attr, terminal.ATTR_DIM))
+                assert dim.cells[i].text == live.cells[i].text && dim.cells[i].width == live.cells[i].width
+            } else {
+                assert dim.cells[i] == before.cells[i] && live.cells[i] == before.cells[i]
+            }
+        }
+    }
+    assert terminal.verify_damage(grid) && terminal.damaged_row_count(grid) == 3
+    assert terminal.verify_invariants(grid)
+    disabled.draw(mut grid, terminal.rect(0, 0, 5, 8), mut trace, body)
+    disabled.draw(mut grid, terminal.rect(0, 0, 12, 2), mut trace, body)
+    disabled.draw(mut grid, terminal.rect(11, 0, 0, 8), mut trace, body)
+    assert trace.calls == 2 && capture(grid, "") == dim
+}
+
+test "widget_wrapper PAR-STYLE@2 compose hide, padding and dim with two bodies" {
+    check_wrapper(paint_word, true)
+    check_wrapper(paint_rule, false)
+}
+
+test "widget_wrapper PAR-STYLE@2 current clip protects crossing wide clusters" {
+    let trace = PaintTrace {}
+    let grid = terminal.new_grid(10, 3)
+    let _ = terminal.put_str(mut grid, 1, 1, "界    界", terminal.style_fg(terminal.ansi(7)))
+    let clip = terminal.rect(2, 0, 6, 2)
+    terminal.push_clip(mut grid, clip)
+    let wrapper = Wrapper { enabled: false }
+    wrapper.draw(mut grid, terminal.rect(1, 0, 30, 2), mut trace, paint_rule)
+    let result = capture(grid, "")
+    assert result.row(1) == " 界────界"
+    for i: u64 in 0..30 {
+        let dimmed = (i >= 2 && i < 8) || (i >= 13 && i < 17)
+        assert terminal.attr_has(result.cells[i].style.attr, terminal.ATTR_DIM) == dimmed
+    }
+    assert terminal.clip_rect(grid) == clip && grid.clip_depth == 1
+    assert terminal.verify_invariants(grid)
+    wrapper.draw(mut grid, terminal.rect(0, 2, 10, 1), mut trace, paint_word)
+    assert trace.calls == 1 && capture(grid, "") == result
+}
+
+test "widget_wrapper PAR-STYLE@2 protect a pooled edge and remove a new partial glyph" {
+    let trace = PaintTrace {}
+    let grid = terminal.new_grid(8, 1)
+    let _ = terminal.put_str(mut grid, 0, 0, "界\u{301}", terminal.style_fg(terminal.ansi(1)))
+    let original = terminal.cell(grid, 0, 0)
+    let partner = terminal.cell(grid, 1, 0)
+    assert terminal.is_pooled_glyph(terminal.unpack_glyph(original.a))
+    let wrapper = Wrapper {}
+    wrapper.draw(mut grid, terminal.rect(1, 0, 6, 1), mut trace, paint_word)
+    assert terminal.cell(grid, 0, 0) == original && terminal.cell(grid, 1, 0) == partner
+    assert terminal.cell(grid, 2, 0) == terminal.blank_cell()
+    assert terminal.cell_text(grid, 3, 0) == "A"
+    assert terminal.verify_invariants(grid)
+}

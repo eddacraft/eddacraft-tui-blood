@@ -10,6 +10,8 @@ test "terminal_session private PTYs and pipes, graph_interaction GRAPH-MOUSE@1" 
         assert result.status == .Code { code: 0 }
         assert std.text.contains(result.stdout, "TERM-OWNER@1 owner\n")
         assert std.text.contains(result.stdout, "TERM-OWNER@1 mouse\n")
+        assert std.text.contains(result.stdout, "PAR-SESSION@2 reuse\n")
+        assert std.text.contains(result.stdout, "PAR-SESSION@2 reuse_mouse\n")
         assert std.text.contains(result.stdout, "TERM-ROLLBACK@1 rollback\n")
         assert std.text.contains(result.stdout, "TERM-INTERRUPT@1 interrupt\n")
         assert std.text.contains(result.stdout, "TERM-SUSPEND@1 suspend\n")

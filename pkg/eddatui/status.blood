@@ -1,25 +1,61 @@
 namespace eddatui
 
 @derive(Copy, Eq)
-pub enum Status { Blocked, Unknown, Failed }
+pub enum Status { Blocked, Unknown, Failed, Success, Error, Warning, Info, Running, Skipped }
 
-/// Paint a single badge on the given content row, relative to the shell.
+/// Failed is the original spelling of Error.
+pub fn Status.severity(status: Status) -> ToastSeverity {
+    match status {
+        .Blocked => .Blocked,
+        .Unknown => .Unknown,
+        .Error | .Failed => .Error,
+        .Success => .Success,
+        .Warning => .Warning,
+        .Info => .Info,
+        .Running => .Running,
+        .Skipped => .Skipped,
+    }
+}
+
+pub fn Status.marker(status: Status) -> str {
+    let severity = status.severity()
+    severity.marker()
+}
+
+pub fn Status.severity_style(status: Status, theme: Theme) -> terminal.Style {
+    let severity = status.severity()
+    severity.style(theme)
+}
+
+priv fn Status.default_label(status: Status) -> str {
+    match status {
+        .Success => "Passed",
+        .Failed | .Error => "Failed",
+        .Warning => "Warning",
+        .Info => "Info",
+        .Running => "Running",
+        .Skipped => "Skipped",
+        .Blocked => "Blocked",
+        .Unknown => "Unknown",
+    }
+}
+
+/// Paint one badge relative to the shell. An empty label selects the default.
 pub fn status_badge(
     mut grid: terminal.Grid, area: ContentArea, row: u64,
-    status: Status, theme: Theme, depth: ColourDepth,
+    status: Status, theme: Theme, depth: ColourDepth, label: str = "",
 ) {
     if row >= area.rows || area.top >= grid.rows || row >= grid.rows - area.top { return }
-    let style = match status {
-        .Blocked => terminal.style_full(theme.bg, theme.error, terminal.ATTR_BOLD),
-        .Unknown => terminal.style_fg(theme.muted),
-        .Failed => terminal.style_full(theme.error, .Default, terminal.ATTR_BOLD),
-    }
-    let text = match status {
-        .Blocked => "[ BLOCKED ] Blocked",
-        .Unknown => "[ ?? ] Unknown",
-        .Failed => "[ ERR ] Failed",
-    }
-    let _ = terminal.put_str_clipped(mut grid, 0, area.top + row, area.cols, text, adapt_style(style, depth))
+    let y = area.top + row
+    let safe = intact_span(grid, terminal.rect(0, y, area.cols, 1))
+    if safe.is_empty() { return }
+    let style = adapt_style(status.severity_style(theme), depth)
+    let text = status.marker()
+    text.push(" ")
+    text.push(if label.is_empty() { status.default_label() } else { terminal.sanitize(label) })
+    terminal.push_clip(mut grid, safe)
+    let _ = terminal.put_str_clipped(mut grid, 0, y, area.cols, text, style)
+    terminal.pop_clip(mut grid)
 }
 
 /// Draw the example without acquiring a terminal or consulting the process environment.
