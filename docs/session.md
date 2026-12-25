@@ -76,4 +76,5 @@ re-enters once. A deliberate assertion trap prints the Blood diagnostic
 and exits 101. These tests cover sequential nesting, a writable terminal
 during cleanup and one suspend cycle. They do not establish recovery
 after SIGKILL or device loss, concurrent ownership, visual emulator
-behavior, other runtimes or native Windows and macOS support.
+behaviour or other runtimes. The [platform matrix](qualification.md)
+records separate macOS PTY and Windows fallback observations.

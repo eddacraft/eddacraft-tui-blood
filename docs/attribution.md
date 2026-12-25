@@ -21,15 +21,19 @@ that revision. Keep both texts available for review before distribution.
 | Material here | Source at the Rust revision | Treatment |
 | --- | --- | --- |
 | [Three dashboards and catalogue names](../tests/fixtures/json_render) | [Fixture directory and provenance](https://github.com/eddacraft/eddacraft-tui/tree/694ef32d9cdef586d4d8a3bcb242318320c90c07/tests/fixtures/json_render) | All four JSON files match byte for byte. The Rust fixture guide credits `@eddacraft/render` templates and registry names. |
-| [Colour table](../pkg/eddatui/theme.blood) | `src/theme/depth.rs` | Adapted 19 swatches, including the brand-and-design 2.x terminal token mappings. |
+| [Colour table](../pkg/eddatui/theme.blood) | `src/theme/depth.rs` | Adapted palette and role mappings from `src/theme/eddacraft.rs` and 19 swatches, including the brand-and-design 2.x terminal token mappings. |
 | [Reference cells](frames.md#reference-frames) | `src/theme/snapshots` | Transcribed two 12-cell crops with their styles. |
-| [Spinners](../pkg/eddatui/spinner.blood) and [status text](../pkg/eddatui/status.blood) | `src/widgets/spinner.rs`, `src/widgets/status_badge.rs` | Reused frame sequences, timing values and three badge labels. |
+| [Spinners](../pkg/eddatui/spinner.blood) and [status text](../pkg/eddatui/status.blood) | `src/widgets/spinner.rs`, `src/widgets/status_badge.rs` | Reused frame sequences, timing values and eight badge labels and markers. |
 | Notification, status, rendering and command fixtures | `src/widgets/toast.rs`, `src/osc7501.rs`, `src/json_render/renderer.rs`, `src/runner.rs` | Selected messages, a toast crop, protocol samples, marker and diagnostic text. |
 
 The [Rust acknowledgements](https://github.com/eddacraft/eddacraft-tui/blob/694ef32d9cdef586d4d8a3bcb242318320c90c07/README.md#acknowledgements)
 credit joshuaboys/pretext-tui and Cheng Lou’s Pretext, Cursive’s
 `StackView`, vyfor/animate and eddacraft’s TUIDASH work. The native
-Blood package has no Cargo dependencies.
+Blood package has no Cargo dependencies. The [test-only Rust
+builder](../tests/reference.py) uses the public source checkout and a
+[Cargo lockfile](../tests/reference/Cargo.lock) for the benchmark and
+dashboard comparisons. Application-specific source is supplied separately
+for the optional local dashboard check.
 
 The [graph frames](flow.md) come from the Blood probe. Its short cycle
 input also appears in Blood’s Mermaid layout tests. The [checkerboards](image-display.md)
@@ -45,7 +49,8 @@ The [library](../pkg/eddatui/package.blood) depends directly on `tui`,
 `color`, `fuzzy`, `ui.doc` and `xml`. Package fetch retrieves the sources.
 
 The [installer](../scripts/install-tools.sh) verifies Blood 0.0.19 and
-APS 0.9.0 archives separately. APS checks the plans. Blood’s archive
+APS 0.9.0 archives separately. Only the Linux x86-64 installer includes
+APS, which checks the plans. Blood’s archive
 includes the following files in the tool directory.
 
 | File | What to check |
