@@ -50,4 +50,7 @@ small-screen clipping. The [platform checks](../../docs/platforms.md)
 cover six targets with different scopes. In the first platform run the
 macOS PTY observer saw kernel-maintained state. The revised observer
 passed all four comparisons. Two local process probes timed out once.
-The unchanged suite passed all 235 tests on retry within the original limits.
+The unchanged platform suite passed all 235 tests on retry. Two later
+clean installation attempts also hit the 30-second probe deadline.
+The installation check now limits build parallelism to two jobs and
+keeps the same test inventory and deadlines.

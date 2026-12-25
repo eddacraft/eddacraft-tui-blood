@@ -96,7 +96,9 @@ def main():
     for step in ("producer", "application", "replay"):
         with tempfile.TemporaryDirectory() as directory:
             os.environ.clear()
-            os.environ.update(tools, LANG="C.UTF-8", HOME=directory, TMPDIR=directory,
+            # Several PTY tests build independent executables. Bound compiler
+            # fan-out in the fresh checkout without changing test deadlines.
+            os.environ.update(tools, BLOOD_JOBS="2", LANG="C.UTF-8", HOME=directory, TMPDIR=directory,
                               BLOOD_NO_VERDICT_CACHE="1", GIT_TERMINAL_PROMPT="0")
             workspace = Path(directory) / step
             workspace.mkdir()
