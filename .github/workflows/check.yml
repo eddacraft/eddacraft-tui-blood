@@ -19,7 +19,7 @@ jobs:
       - name: Record checkout and coverage
         run: |
           git rev-parse HEAD
-          echo 'Skipped — Linux arm64, macOS, Windows and live console checks.' | tee -a "$GITHUB_STEP_SUMMARY"
+          echo 'This job covers Linux x86-64. Physical consoles remain untested.' | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Install Blood and APS
         run: |
           clang --version
@@ -48,3 +48,120 @@ jobs:
           export CARGO_TARGET_DIR="$RUNNER_TEMP/compare-target"
           python3 tests/dashboard.py
           python3 tests/compare.py
+
+  native:
+    name: Native Blood on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04-arm, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      BLOOD_NO_VERDICT_CACHE: "1"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - name: Install native Blood
+        run: |
+          git rev-parse HEAD
+          uname -a
+          test "$RUNNER_ARCH" = ARM64
+          clang --version
+          python3 --version
+          tools=$(mktemp -d "$RUNNER_TEMP/tools.XXXXXXXX")
+          bash scripts/install-tools.sh "$tools"
+          echo "$tools" >> "$GITHUB_PATH"
+      - name: Verify packages and consumer
+        run: |
+          blood pkg fetch
+          blood check
+          blood --frozen check
+          git diff --exit-code -- package.lock
+          python3 tests/consumer.py
+      - name: Linux suite including worker and session probes
+        if: runner.os == 'Linux'
+        run: blood test
+      - name: macOS headless subset and private terminal
+        if: runner.os == 'macOS'
+        run: |
+          sw_vers
+          for suite in package_smoke frame_harness shell_theme widget_wrapper graph_scale; do
+            blood test -k "$suite"
+          done
+          python3 tests/terminal_session.py Terminal.test_owner Terminal.test_mouse Terminal.test_reuse Terminal.test_reuse_mouse
+
+  emit:
+    name: Generate application IR
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Cross-emit the public examples
+        run: |
+          git rev-parse HEAD
+          tools=$(mktemp -d "$RUNNER_TEMP/tools.XXXXXXXX")
+          bash scripts/install-tools.sh "$tools"
+          export PATH="$tools:$PATH"
+          bash scripts/emit-platforms.sh "$RUNNER_TEMP/ir"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: app-ir
+          path: ${{ runner.temp }}/ir/
+          if-no-files-found: error
+          retention-days: 1
+
+  linked:
+    name: Native application on ${{ matrix.target }}
+    needs: emit
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: macos-15-intel, target: macos-x64, arch: X64}
+          - {os: windows-2025, target: windows-x64, arch: X64}
+          - {os: windows-11-arm, target: windows-arm64, arch: ARM64}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      TARGET: ${{ matrix.target }}
+      EXPECTED_ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: app-ir
+          path: ir
+      - name: Compile and run on Intel macOS
+        if: runner.os == 'macOS'
+        run: |
+          git rev-parse HEAD
+          sw_vers
+          uname -a
+          test "$RUNNER_ARCH" = "$EXPECTED_ARCH"
+          clang --version
+          clang -arch x86_64 -O2 ir/label.ll -o ir/label
+          file ir/label
+          python3 tests/linked_app.py label ir
+      - name: Compile and run on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          git rev-parse HEAD
+          [Environment]::OSVersion.Version
+          if ($env:RUNNER_ARCH -ne $env:EXPECTED_ARCH) { throw "Unexpected host" }
+          $env:CC = (Get-Command clang.exe).Source
+          & $env:CC --version
+          foreach ($app in 'label','session_probe','windows_probe') {
+            pwsh -NoProfile -File "ir/$env:TARGET/$app/bootstrap.ps1"
+            if ($LASTEXITCODE) { throw "Build failed for $app" }
+          }
+          python tests/linked_app.py $env:TARGET "ir/$env:TARGET"
