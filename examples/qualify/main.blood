@@ -10,12 +10,13 @@ priv enum Trace { Streaming, Scrolling, Overlay }
 
 priv struct Scene {
     trace: Trace,
+    log_title: bool,
     logs: eddatui.LogPanel,
     stack: eddatui.OverlayStack,
     feed: eddatui.Pretext,
 }
 
-priv fn scene(trace: Trace) -> Scene {
+priv fn scene(trace: Trace, log_title: bool = false) -> Scene {
     let logs = eddatui.log_panel()
     if trace == .Scrolling {
         for i: u64 in 0..(ROWS + FRAMES) {
@@ -27,7 +28,7 @@ priv fn scene(trace: Trace) -> Scene {
     let form = eddatui.Form.new("Profile")
     form.input("name", "Name", "Kim")
     let stack = eddatui.OverlayStack.new(move form)
-    Scene { trace, logs, stack, feed: eddatui.Pretext.new(eddatui.PreparedText.new("")) }
+    Scene { trace, log_title, logs, stack, feed: eddatui.Pretext.new(eddatui.PreparedText.new("")) }
 }
 
 priv fn editing(scene: Scene) -> bool {
@@ -66,7 +67,12 @@ priv fn update(mut scene: Scene, move event: eddatui.ScreenEvent) {
 priv fn paint(scene: Scene, mut grid: terminal.Grid, _now_ns: u64) -> str {
     let area = terminal.rect(0, 0, COLS, ROWS)
     if scene.trace == .Scrolling {
-        let _ = scene.logs.draw(mut grid, area, eddatui.Theme {}, .TrueColor)
+        // The Rust LogPanel reserves the title row even with no borders.
+        let pane = if scene.log_title {
+            let _ = terminal.put_str(mut grid, 0, 0, "Logs (${scene.logs.visible_count()})", terminal.style_fg(eddatui.Theme {}.accent))
+            terminal.rect(0, 1, COLS, ROWS - 1)
+        } else { area }
+        let _ = scene.logs.draw(mut grid, pane, eddatui.Theme {}, .TrueColor)
         return "scrolling"
     }
     if scene.trace == .Overlay { return scene.stack.draw(mut grid, area) }
@@ -96,18 +102,38 @@ pub fn main() needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.I
         "overlay" => Trace.Overlay,
         _ => return,
     }
-    let screen = eddatui.Screen.new(scene(trace), editing, update)
+    let mode = std.sys.Env.var("EDDATUI_COMPARE") ?? ""
+    let replay = mode == "replay"
+    let compare = mode == "measure" || replay
+    let screen = eddatui.Screen.new(scene(trace, compare), editing, update)
     let grid = terminal.new_grid(COLS, ROWS)
     let encoder = terminal.new_encoder(false)
     let out = std.bytes.Bytes.new()
+    let samples = Vec.with_capacity<(u64, u64)>(FRAMES)
+    let before = provide { ProcessClock } { cpu_ns() }
     for i: u64 in 0..FRAMES {
         let start = std.perf.now_ns()
         out.clear()
-        let _ = render(mut screen, mut grid, i)
+        let focus = render(mut screen, mut grid, i)
         let size = terminal.diff(mut grid, mut encoder, mut out)
         std.sys.Stdio.write_out(out.view_of())?
         let ns = std.perf.now_ns() - start
+        samples.push((ns, size))
+        if replay {
+            let frame = eddatui.capture(grid, focus)
+            for y: u64 in 0..ROWS {
+                std.sys.Stdio.eprintln("${i} ${y} ${frame.row(y)}")
+            }
+        }
+    }
+    let cpu = provide { ProcessClock } { cpu_ns() - before }
+    for i: u64 in 0..FRAMES {
+        let (ns, size) = samples[i]
         std.sys.Stdio.eprintln("${name} ${i} ${ns} ${size}")
+    }
+    if compare {
+        report_peak("frames ${grid.cols}x${grid.rows} ${cpu}")?
+        return
     }
     provide { ProcessClock, terminal.TermWakeCtlSys, std.os.Libc } { idle(mut screen)? }
 }

@@ -1,0 +1,39 @@
+namespace dashboard
+
+// One line per frame. Keep every cell, including internal and trailing blanks.
+priv fn emit(grid: terminal.Grid) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let cells = std.buf.new<std.json.Value>()
+    for y: u64 in 0..grid.rows {
+        for x: u64 in 0..grid.cols {
+            cells.push(.Str { value: terminal.cell_text(grid, x, y) })
+        }
+    }
+    let frame: std.json.Value = .List { items: cells }
+    std.sys.Stdio.write_out("${frame.encode()}\n")?
+}
+
+pub fn main() needs { std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, std.NotFound, eddatui.SpecError } {
+    let bytes = std.sys.Stdio.read_all_bytes(1048576)?
+    let request = std.json.Value.parse(bytes.to_str()?)?
+    let width = request.get("width")?.as_u64() ?? 0
+    let height = request.get("height")?.as_u64() ?? 0
+    let states = request.get("states")?
+    if width == 0 || height == 0 || width > 320 || height > 120
+        || !states.is_array() || states.len() == 0 || states.len() > 32 {
+        fail eddatui.SpecError { message: "Invalid dimensions or data sequence" }
+    }
+    let spec = eddatui.parse_spec(request.get("spec")?.as_str() ?? "")?
+    let registry = eddatui.spec_registry<eddatui.Theme>()
+    if !registry.register("WarningList", warning_list()) || !registry.validate(spec).is_empty() {
+        fail eddatui.SpecError { message: "Invalid dashboard" }
+    }
+    let grid = terminal.new_grid(width, height)
+    let area = eddatui.SpecArea { width, height }
+    let theme = eddatui.Theme {}
+    for i: u64 in 0..states.len() {
+        terminal.clear(mut grid)
+        let _ = registry.render(spec, states.at(i)?, mut theme, mut grid, area)
+        emit(grid)?
+    }
+}

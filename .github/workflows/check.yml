@@ -40,3 +40,11 @@ jobs:
         run: blood test
       - name: Exercise the consumer
         run: python3 tests/consumer.py
+      - name: Compare the public Rust reference
+        run: |
+          export EDDACRAFT_TUI="$RUNNER_TEMP/eddacraft-tui"
+          git clone --quiet --no-checkout https://github.com/eddacraft/eddacraft-tui.git "$EDDACRAFT_TUI"
+          git -C "$EDDACRAFT_TUI" checkout --detach 694ef32d9cdef586d4d8a3bcb242318320c90c07
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/compare-target"
+          python3 tests/dashboard.py
+          python3 tests/compare.py

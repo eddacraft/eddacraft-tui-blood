@@ -91,6 +91,10 @@ host bindings. Copy the grants for the code you use.
   or elision. [Image transport](docs/transport.md) has been observed
   only on direct WezTerm. Start with text or half blocks elsewhere.
 
+[Compare a dashboard](docs/dashboard.md) at two sizes or run the
+[matched Rust and Blood traces](docs/compare.md) to measure frame latency,
+process CPU, peak memory and output bytes.
+
 See the [feature matrix](plans/index.aps.md#feature-parity-matrix) for
 tested behaviour and remaining gaps, and the [feasibility review](docs/feasibility.md)
 for the earlier experiments.

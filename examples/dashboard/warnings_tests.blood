@@ -1,0 +1,26 @@
+namespace dashboard
+
+test "dashboard PAR-DATA@1 bound warnings preserve their neighbours and report hidden rows" {
+    let spec = eddatui.parse_spec(r#"{
+        "title":"Notes","version":"1","root":"notes","elements":{
+            "notes":{"type":"WarningList","props":{"warnings":{"$data":"notes"}}}
+        }}"#)?
+    let registry = eddatui.spec_registry<eddatui.Theme>()
+    assert !registry.validate(spec).is_empty()
+    assert registry.register("WarningList", warning_list())
+    assert registry.validate(spec).is_empty()
+    let theme = eddatui.Theme {}
+    let grid = terminal.new_grid(18, 4)
+    terminal.fill_rect(mut grid, terminal.rect(0, 0, 18, 4), std.text.Char(35), terminal.style_fg(.Default))
+    let area = eddatui.SpecArea { x: 2, y: 1, width: 14, height: 2 }
+    let data = std.json.Value.parse(r#"{"notes":[
+        {"severity":"high","message":"Fr\u001bost advisory"},
+        {"message":"Gusts"},{"message":"Flood"}
+    ]}"#)?
+    assert registry.render(spec, data, mut theme, mut grid, area) == 1
+    let frame = eddatui.capture(grid, "")
+    assert frame.row(0) == "##################"
+    assert frame.row(1) == "##[ ERR ] Frost ##"
+    assert frame.row(2) == "##… 2 more########"
+    assert frame.row(3) == "##################"
+}
