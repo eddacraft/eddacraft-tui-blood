@@ -1,0 +1,137 @@
+namespace eddatui
+
+// A connected DAG with a fork and join at the start, then a long tail.
+priv fn graph_at_limit(label: str) -> str {
+    let source = "flowchart TD\nN0 --> N1\nN0 --> N2\n"
+    for i: u64 in 1..248 { source.push("N$i --> N${i + 1}\n") }
+    source.push("N248 --> N249[$label]\n")
+    source
+}
+
+priv fn graph_tail_frame(mut graph: Graph) -> Frame {
+    let grid = terminal.new_grid(76, 44)
+    graph.draw(mut grid, terminal.rect(3, 2, 70, 40), Theme {})
+    capture(grid, "")
+}
+
+test "graph_scale PAR-GRAPH@1 read the last of 250 nodes and recover the parent and expanded frames" {
+    let history = GraphHistory.new(Graph.new(graph_at_limit("release"))?)
+    let pane = terminal.rect(3, 2, 70, 40)
+    let overview = graph_tail_frame(mut history.current)
+    assert history.current.camera().scale == 0.125
+    assert !overview.row(21).contains("release")
+    assert history.current.zoom_to_read("N249", pane)
+    history.current.spotlight(.Upstream)
+    let original = graph_tail_frame(mut history.current)
+    let saved = history.current.camera()
+    assert saved.scale == 1.0 && saved.y < 0
+    assert original.row(21).contains("release")
+    assert original.row(8).contains("N248")
+    assert original.cells[8 * original.cols + 38].style.fg == Theme {}.accent
+    assert history.current.hit(38, 21) == .Some("N249")
+    assert history.current.selected() == .Some("N249")
+    // Crop through the shaft with both endpoints outside the clip.
+    let strip = terminal.new_grid(76, 44)
+    terminal.push_clip(mut strip, terminal.rect(37, 13, 3, 2))
+    history.current.draw(mut strip, pane, Theme {})
+    terminal.pop_clip(mut strip)
+    assert terminal.cell_text(strip, 38, 13) == "|"
+    assert terminal.cell_text(strip, 38, 12) == " "
+    assert history.current.hit(38, 21).is_none()
+    assert graph_tail_frame(mut history.current) == original
+    history.current.key(.Next)
+    assert history.current.selected() == .Some("N0")
+    graph_mouse(mut history.current, terminal.MOUSE_PRESS, 38, 21)
+    graph_mouse(mut history.current, terminal.MOUSE_RELEASE, 38, 21)
+    assert history.current.selected() == .Some("N249")
+
+    history.drill(Graph.new("flowchart LR\nN249 --> child")?)
+    assert graph_tail_frame(mut history.current) != original
+    assert history.back() && history.current.hit(38, 21).is_none()
+    assert graph_tail_frame(mut history.current) == original
+    assert history.current.camera() == saved && history.current.selected() == .Some("N249")
+
+    assert history.current.elide(2)
+    assert history.current.elided().len() == 249
+    assert !history.current.zoom_to_read("N248", pane)
+    let reduced = graph_tail_frame(mut history.current)
+    assert reduced != original && reduced.row(21).contains("release")
+    assert history.current.hit(38, 21) == .Some("N249")
+    assert history.current.expand_elision()
+    assert history.current.elided().is_empty()
+    assert graph_tail_frame(mut history.current) == original
+    assert history.current.camera() == saved && history.current.selected() == .Some("N249")
+}
+
+test "graph_scale PAR-LIMIT@1 admit 250 and reject 251 nodes and excessive layout dummies atomically" {
+    let source = graph_at_limit("after")
+    let extra = "${source}N249 --> N250\n"
+    assert (try Graph.new(source)) is .Ok(_)
+    let rejected = try Graph.new(extra)
+    assert rejected is .Err(mermaid.Error.LimitExceeded { kind: .Nodes, limit: 250, .. })
+
+    let graph = Graph.new(graph_at_limit("prior"))?
+    assert graph.zoom_to_read("N249", terminal.rect(3, 2, 70, 40))
+    let saved = graph.camera()
+    assert graph_tail_frame(mut graph).row(21).contains("prior")
+    graph.rebuild(source)?
+    let expected: Vec<GraphChange> = [GraphChange { kind: .Changed, from: "N249" }]
+    let frame = graph_tail_frame(mut graph)
+    assert frame.row(21).contains("after")
+    assert graph.changes() == expected && graph.camera() == saved
+    assert graph.selected() == .Some("N249") && graph.hit(38, 21) == .Some("N249")
+
+    let over = try graph.rebuild(extra)
+    assert over is .Err(mermaid.Error.LimitExceeded { kind: .Nodes, limit: 250, .. })
+    assert graph.selected() == .Some("N249") && graph.hit(38, 21) == .Some("N249")
+    assert graph_tail_frame(mut graph) == frame
+    assert graph.changes() == expected && graph.camera() == saved
+
+    // The same 250 nodes, now with 13 edges spanning over 3,000 intermediate ranks.
+    for i: u64 in 237..250 { source.push("N0 --> N$i\n") }
+    let layout = try graph.rebuild(source)
+    assert layout is .Err(mermaid.Error.LimitExceeded { kind: .Dummies, limit: 3000, .. })
+    assert graph.selected() == .Some("N249") && graph.hit(38, 21) == .Some("N249")
+    assert graph_tail_frame(mut graph) == frame
+    assert graph.changes() == expected && graph.camera() == saved
+}
+
+test "graph_scale PAR-GRAPH@1 clipped route steps match an uncut walk filtered by the crop" {
+    for a: i64 in -4..5 {
+        for b: i64 in -4..5 {
+            let delta = if a < b { 1i64 } else if a > b { -1i64 } else { 0i64 }
+            let steps = std.num.max<i64>(1, (b - a) * delta).to_u64()
+            for low: i64 in -5..6 {
+                for high: i64 in low..6 {
+                    let (first, end) = graph_steps(a, b, low, high, steps)
+                    let next = first
+                    for k: u64 in 0..(steps + 1) {
+                        let point = a + k.to_i64() * delta
+                        if point < low || point >= high { continue }
+                        assert next == k
+                        next += 1
+                    }
+                    assert next == end
+                }
+            }
+        }
+    }
+}
+
+test "graph_scale PAR-GRAPH@1 one-row crops preserve diagonals and arrows projected into a single cell" {
+    let graph = Graph.new("flowchart TD\nA --> B\nA --> C\nB --> D\nC --> D")?
+    let pane = terminal.rect(0, 0, 24, 18)
+    for level: u64 in 0..4 {
+        let grid = terminal.new_grid(24, 18)
+        graph.draw(mut grid, pane, Theme {})
+        if level == 0 { assert terminal.cell_text(grid, 8, 5) == "/" }
+        let strips = terminal.new_grid(24, 18)
+        for y: u64 in 0..18 {
+            terminal.push_clip(mut strips, terminal.rect(0, y, 24, 1))
+            graph.draw(mut strips, pane, Theme {})
+            terminal.pop_clip(mut strips)
+        }
+        assert capture(strips, "") == capture(grid, "")
+        graph.zoom(false)
+    }
+}

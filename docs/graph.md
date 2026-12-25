@@ -76,12 +76,27 @@ example above keeps its original input bindings.
 
 ## Bounds and evidence
 
-This viewer targets small generated flowcharts with rectangular nodes,
-ordinary directed arrows and the pinned Unicode width policy. The parser
-and layout adapter each limit input to 12 nodes. Node labels wrap at
-17 cells between grapheme clusters. A column and row measure 8 and 16
-points. Vertical padding is 16 points. Rank spacing rises from 48 to 160
-points above four nodes to preserve diagonal arrow directions in the
+The viewer accepts up to **250 nodes per page** before folding or elision.
+Both `Graph.new` and `graph.rebuild` report Mermaid's `LimitExceeded`
+with kind `Nodes` and limit 250 for a 251st node. Other bounds still apply.
+The parser allows 262,144 input bytes, 1,500 edges, 200 subgraphs and
+nesting depth 8. Layout allows 3,000 dummy nodes for long edges and
+1,000,000 points per canvas dimension. A diagram within the node budget
+can still exceed layout or label limits. The separate feasibility probe
+keeps its original limits, including 12 nodes for its
+[camera checks](../examples/graph_probe/camera_tests.blood).
+
+The [scale tests](../pkg/eddatui/graph_scale_tests.blood) use a connected
+250-node, 250-edge directed acyclic graph with a fork, a join and a long
+tail. Even at ⅛ scale the 70 × 40 pane crops the graph. Zooming to
+`N249` makes its label readable and clickable at 1:1. The renderer clips
+routes to the visible pane while still visiting the scene on each draw.
+
+Use rectangular nodes, ordinary directed arrows and the pinned Unicode
+width policy. Node labels wrap at 17 cells between grapheme clusters.
+A column and row measure 8 and 16 points. Vertical padding is 16 points.
+Rank spacing rises from 48 to 160 points above four nodes to preserve
+diagonal arrow directions in the
 [dense comparison](feasibility.md#reuse-mermaid-with-a-bounded-canvas-in-flow-002).
 Dragging translates a node, its label and its connected ports. It retains
 intermediate route bends and group boundaries, so manual placement can
@@ -101,6 +116,7 @@ after quit to check that input dispatch stops.
 export BLOOD_NO_VERDICT_CACHE=1
 blood test -k graph_interaction
 blood test -k graph_history
+blood test -k graph_scale
 blood test -k graph_probe
 python3 tests/terminal_session.py -k graph
 python3 tests/graph_example.py .blood/graph

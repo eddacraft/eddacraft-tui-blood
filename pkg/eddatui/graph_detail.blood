@@ -7,30 +7,32 @@ pub fn Graph.spotlight(mut graph: Graph, direction: GraphSpotlight) {
     graph.direction = direction
 }
 
-// The canvas is limited to 12 nodes. Mark before enqueue to handle cycles.
+// Index the visible links once per spotlight draw. Mark on enqueue to handle cycles.
 priv fn graph_cone(graph: Graph) -> Vec<bool> {
     if graph.direction == .Off { return [] }
     let selected = graph.selected_node ?? return []
     if graph_hidden(graph, selected) { return [] }
-    let seen = Vec.filled(graph.scene.nodes.len(), false)
+    let count = graph.scene.nodes.len()
+    let links = Vec.filled(count, Vec.new<u64>())
+    for edge in graph.scene.edges {
+        if edge.from_subgraph.is_some() || edge.to_subgraph.is_some() || edge.line is .Invisible { continue }
+        if graph_edge_hidden(graph, edge) { continue }
+        let a = edge.from.index()
+        let b = edge.to.index()
+        if graph.direction != .Upstream { links[a].push(b) }
+        if graph.direction != .Downstream { links[b].push(a) }
+    }
+
+    let seen = Vec.filled(count, false)
     let pending = Vec.new<u64>()
     seen[selected] = true
     pending.push(selected)
     loop {
         let node = pending.pop() ?? break
-        for edge in graph.scene.edges {
-            if edge.from_subgraph.is_some() || edge.to_subgraph.is_some() || edge.line is .Invisible { continue }
-            if graph_edge_hidden(graph, edge) { continue }
-            let a = edge.from.index()
-            let b = edge.to.index()
-            if node == a && graph.direction != .Upstream && !seen[b] {
-                seen[b] = true
-                pending.push(b)
-            }
-            if node == b && graph.direction != .Downstream && !seen[a] {
-                seen[a] = true
-                pending.push(a)
-            }
+        for next in links[node] {
+            if seen[next] { continue }
+            seen[next] = true
+            pending.push(next)
         }
     }
     seen

@@ -40,25 +40,41 @@ priv fn graph_put(mut grid: terminal.Grid, view: GraphView,
 priv fn graph_box(mut grid: terminal.Grid, view: GraphView, rect: mermaid.Rect, style: terminal.Style, group: bool) {
     let a = project_graph(view, rect.x, rect.y)
     let b = project_graph(view, rect.right(), rect.bottom())
-    for x: i64 in a.x..(b.x + 1) {
+    let left = std.num.max<i64>(a.x, view.crop.x.to_i64())
+    let right = std.num.min<i64>(b.x + 1, view.crop.right().to_i64())
+    let top = std.num.max<i64>(a.y, view.crop.y.to_i64())
+    let bottom = std.num.min<i64>(b.y + 1, view.crop.bottom().to_i64())
+    if left >= right || top >= bottom { return }
+    for x: i64 in left..right {
         let cap = if group { "." } else if x == a.x || x == b.x { "+" } else { "-" }
         graph_put(mut grid, view, x, a.y, cap, style)
         graph_put(mut grid, view, x, b.y, cap, style)
     }
     let side = if group { "." } else { "|" }
-    for y: i64 in (a.y + 1)..b.y {
+    for y: i64 in top..bottom {
+        if y == a.y || y == b.y { continue }
         graph_put(mut grid, view, a.x, y, side, style)
         graph_put(mut grid, view, b.x, y, side, style)
     }
 }
 
-// Walk each segment one cell at a time on its longer axis.
 priv fn graph_waypoint(graph: Graph, view: GraphView, edge: mermaid.LayoutEdge, i: u64) -> GraphPoint {
     let p = edge.waypoints[i]
     let offset = mermaid.Pt {}
     if i == 0 && edge.from_subgraph.is_none() { offset = graph.offsets[edge.from.index()] }
     if i + 1 == edge.waypoints.len() && edge.to_subgraph.is_none() { offset = graph.offsets[edge.to.index()] }
     project_graph(view, p.x + offset.x, p.y + offset.y)
+}
+
+// Each step advances one cell on the longer axis. Restrict that range
+// without moving the endpoints or changing the slope, rounding or arrow.
+priv fn graph_steps(a: i64, b: i64, low: i64, high: i64, steps: u64) -> (u64, u64) {
+    // A collapsed segment still needs its final arrow pass.
+    if a == b { return if low <= a && a < high { (0, steps + 1) } else { (0, 0) } }
+    let start = if a < b { low - a } else { a - high + 1 }
+    let end = if a < b { high - a } else { a - low + 1 }
+    let count = steps.to_i64() + 1
+    (std.num.clamp<i64>(start, 0, count).to_u64(), std.num.clamp<i64>(end, 0, count).to_u64())
 }
 
 priv fn graph_route(graph: Graph, mut grid: terminal.Grid, view: GraphView, edge: mermaid.LayoutEdge, style: terminal.Style) {
@@ -75,7 +91,12 @@ priv fn graph_route(graph: Graph, mut grid: terminal.Grid, view: GraphView, edge
         let arrow = if std.f32.abs(dx) > std.f32.abs(dy) {
             if dx > 0.0 { ">" } else { "<" }
         } else if dy > 0.0 { "v" } else { "^" }
-        for k: u64 in 0..(steps + 1) {
+        let (first, end) = if std.f32.abs(dx) > std.f32.abs(dy) {
+            graph_steps(a.x, b.x, view.crop.x.to_i64(), view.crop.right().to_i64(), steps)
+        } else {
+            graph_steps(a.y, b.y, view.crop.y.to_i64(), view.crop.bottom().to_i64(), steps)
+        }
+        for k: u64 in first..end {
             let t = k.to_f32() / steps.to_f32()
             let head = i + 1 == points.len() && k == steps && edge.head_to is .Normal
             graph_put(mut grid, view, graph_round(a.x.to_f32() + dx * t),
@@ -147,9 +168,10 @@ priv fn graph_paint(graph: Graph, mut grid: terminal.Grid, view: GraphView, them
             continue
         }
         let p = project_graph(view, label.x + padding + offset.x, label.y + offset.y)
+        if p.y < view.crop.y.to_i64() || p.y >= view.crop.bottom().to_i64() { continue }
         let x = p.x
         let start = 0u64
-        while start < label.text.len {
+        while start < label.text.len && x < view.crop.right().to_i64() {
             let end = label.text.cluster_at(start).end
             let cluster = label.text[start..end]
             graph_put(mut grid, view, x, p.y, cluster, ink)

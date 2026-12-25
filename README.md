@@ -87,8 +87,10 @@ host bindings. Copy the grants for the code you use.
 - [Renderer registration](docs/components.md#register-and-validate)
   returns false on duplicate names and preserves the original renderer.
   The [catalogue](docs/catalogue.md) includes a placeholder for HeatMap.
-- [Graph pages](docs/history.md) accept up to 12 nodes before folding
-  or elision. [Image transport](docs/transport.md) has been observed
+- [Graph pages](docs/history.md) accept up to 250 nodes before folding
+  or elision. [Layout limits](docs/graph.md) still apply to long edges
+  and large labels.
+- [Image transport](docs/transport.md) has been observed
   only on direct WezTerm. Start with text or half blocks elsewhere.
 
 [Compare a dashboard](docs/dashboard.md) at two sizes or run the

@@ -48,6 +48,8 @@ Publishing a release remains separate.
 - **Validation:** `blood test` and the integrated checks and observations in the verification mapping.
 - **Dependencies:** FLOW-003
 - Verification mapping: plans/verification/PAR-003.md
+- **Files:** pkg/eddatui/graph{,_detail,_draw,_scale_tests}.blood, docs/{graph,history}.md
+- **Evidence:** The [scale tests](../../pkg/eddatui/graph_scale_tests.blood) reach the last of 250 nodes, restore exact views through history and elision, and preserve state on both node and layout rejection. The [separate probe](../../docs/graph.md) retains its earlier limit.
 - **Status:** In Progress
 
 ### PAR-004: Extend themes, widget composition and session ownership
