@@ -51,9 +51,10 @@ priv fn graph_wrap(mut node: mermaid.FlowNode) {
     node.label = move out
 }
 
+/// Parse and lay out up to 250 nodes before elision. Mermaid's other limits still apply.
 pub fn Graph.new(source: str) -> Graph fails { mermaid.Error } {
     let style = mermaid.Style.dark()
-    style.limits = mermaid.Limits { max_nodes: 12 }
+    style.limits = mermaid.Limits { max_nodes: 250 }
     let diagram = mermaid.parse_with_limits(source, style.limits)?
     style.auto_turn = false
     style.node_pad_y = 16.0

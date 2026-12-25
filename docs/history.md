@@ -105,9 +105,17 @@ the second edge from api to core. The first edge has no suffix. Call
   budget and restores hidden nodes and their routes outside folded groups.
 
 The viewer keeps the original geometry for folding and elision. Routes
-to hidden nodes disappear until expansion. The 12-node parse and layout
-limit applies **before** hiding nodes. Spotlight is static. The checks
-make no large graph throughput or unrestricted Mermaid claim.
+to hidden nodes disappear until expansion. The [250-node page limit and
+Mermaid bounds](graph.md#bounds-and-evidence) apply **before** hiding nodes.
+Split larger inputs into pages before calling `Graph.new`. Spotlight
+indexes visible links once per draw and follows them from the selection.
+
+Run `blood test -k graph_scale` to check the connected 250-node case.
+It compares styled frames after returning from a child and after expanding
+249 hidden nodes. A rebuild adding node 251 fails with `Nodes`. Adding
+13 long edges to the original 250 nodes instead exceeds the layout's
+`Dummies` limit. Both failed rebuilds preserve the selection, camera,
+hit areas, change list and rendered frame.
 
 Run `blood test -k graph_history` after the [checkout setup](../README.md).
 The cases compare complete styled frames across two levels of history,
