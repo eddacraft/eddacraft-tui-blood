@@ -108,7 +108,8 @@ From a [configured checkout](../README.md#run-the-example) that contains
 python3 tests/installation.py 276a006164d985c41b6ea61629b8aee8aea600e909f6b92e3a61317c96da82eb
 ```
 
-The test uses the tools on your path. It compares a clean public clone
+The test uses the tools on your path. It sets `BLOOD_JOBS=2` to limit
+parallel builds during the clean rehearsal. Test deadlines stay unchanged. It compares a clean public clone
 with the candidate library, examples, installer, manifests and lock,
 runs the producer checks and builds the application twice from fresh
 checkouts. It reads the three Blood files from this guide. Both runs
