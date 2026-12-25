@@ -72,4 +72,6 @@ Publishing a release remains separate.
 - **Validation:** `blood check` and the integrated checks and observations in the verification mapping.
 - **Dependencies:** QUAL-002
 - Verification mapping: plans/verification/PAR-005.md
+- **Files:** scripts/{emit-platforms,install-tools}.sh, tests/linked_app.py, .github/workflows/check.yml, docs/platforms.md
+- **Evidence:** Check the [six target jobs](../../docs/platforms.md) at the reviewed revision. Use the run logs for counts. Cross-emitted applications have narrower coverage than a native compiler and full suite. No physical console claim.
 - **Status:** In Progress
