@@ -44,6 +44,14 @@ done
 python3 tests/terminal_session.py Terminal.test_owner Terminal.test_mouse Terminal.test_reuse Terminal.test_reuse_mouse
 ```
 
+The first macOS run passed the selected headless tests and failed all
+four final PTY comparisons. macOS records [the first descriptor write](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/fcntl.h)
+and marks [pending input on a return to canonical mode](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/tty.c).
+The observer now writes and consumes a marker before recording the
+baseline. It queries the input queue before and after the session and
+requires zero available bytes. It compares all terminal settings and
+descriptor flags exactly, without masking bits or flushing input.
+
 ## Applications compiled on the target
 
 The [pinned release](https://github.com/anomalyco/blood/releases/tag/v0.0.19)

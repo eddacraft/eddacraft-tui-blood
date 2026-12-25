@@ -4,6 +4,7 @@ import fcntl
 import os
 import select
 import signal
+import sys
 import subprocess
 import termios
 import time
@@ -58,6 +59,14 @@ class Terminal(unittest.TestCase):
             self.addCleanup(os.close, ro)
             self.descriptors.append(ro)
             env["EDDATUI_READ_ONLY"] = str(ro)
+        if sys.platform == "darwin":
+            # XNU exposes FWASWRITTEN in F_GETFL after the first write.
+            # Establish that history on the actual output descriptor before
+            # the baseline. Keep the probe transcript separate.
+            self.assertEqual(os.write(output, b"."), 1)
+            self.expect(b".")
+            self.wire.clear()
+            self.check_empty_input()
         self.saved = self.state()
         # Same session as the parent, separate non-orphaned process group for TSTP.
         self.child = self.enterContext(subprocess.Popen(
@@ -70,6 +79,12 @@ class Terminal(unittest.TestCase):
         self.addCleanup(self.reap)
         if self.child.stdin:
             self.child.stdin.close()
+
+    def check_empty_input(self):
+        # Darwin marks input PENDIN when the driver re-enables ICANON.
+        # FIONREAD processes it without consuming or flushing input.
+        empty = bytes(4)
+        self.assertEqual(fcntl.ioctl(self.slave, termios.FIONREAD, empty), empty)
 
     def reap(self):
         if self.child.poll() is None:
@@ -120,6 +135,8 @@ class Terminal(unittest.TestCase):
             # Emergency cleanup closes any open hyperlink before normal inverses.
             self.expect((CLOSE_LINK if status else b"") + teardown(self.mouse))
         self.assertFalse(select.select([self.master], [], [], 0)[0], "extra wire bytes")
+        if sys.platform == "darwin":
+            self.check_empty_input()
         self.assertEqual(self.state(), self.saved)
         print(f"{self.case} exit={status} restored=yes wire={bytes(self.wire)!r}")
         prefix = "GRAPH" if self.case.startswith("graph_") else "TERM"
