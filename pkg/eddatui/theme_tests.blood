@@ -72,3 +72,30 @@ test "shell_theme SHELL-PALETTE@1 custom RGB and indexed colours leave defaults 
     assert baseline.cells[0].style.fg == terminal.palette(166)
     for y: u64 in 0..8 { assert override.row(y) == baseline.row(y) }
 }
+
+test "shell_theme PAR-STYLE@2 theme role defaults and overrides" {
+    let theme = Theme {}
+    assert theme.border == terminal.rgb(42, 42, 46)
+    assert theme.text_secondary == terminal.rgb(183, 183, 186)
+    assert theme.text_disabled == terminal.rgb(103, 103, 108)
+    assert theme.border_interactive == theme.text_disabled
+    assert theme.surface == terminal.rgb(20, 20, 22)
+    assert theme.overlay == terminal.rgb(24, 24, 27)
+    let custom = Theme {
+        fg: terminal.ansi(4), bg: terminal.ansi(3), accent: terminal.ansi(10),
+        border: terminal.ansi(14), border_interactive: terminal.ansi(2),
+        text_disabled: terminal.ansi(7), surface: terminal.ansi(5), overlay: terminal.ansi(6),
+    }
+    assert custom.role_style(.Primary) == terminal.style_fg_bg(custom.fg, custom.bg)
+    assert custom.role_style(.Secondary) == terminal.style_fg(custom.muted)
+    assert custom.role_style(.Muted) == custom.role_style(.Secondary)
+    assert custom.role_style(.Disabled) == terminal.style_fg(custom.text_disabled)
+    assert custom.role_style(.Highlight) == terminal.style_full(custom.bg, custom.accent, terminal.ATTR_BOLD)
+    assert custom.role_style(.HighlightInactive) == terminal.style_full(custom.fg, custom.border, terminal.ATTR_BOLD)
+    assert custom.role_style(.Accent) == terminal.style_full(custom.accent, .Default, terminal.ATTR_BOLD)
+    assert custom.role_style(.BorderSubtle) == terminal.style_fg(custom.border)
+    assert custom.role_style(.BorderEmphasis) == terminal.style_fg(custom.accent)
+    assert custom.role_style(.BorderInteractive) == terminal.style_fg(custom.border_interactive)
+    assert custom.role_style(.Surface) == terminal.style_fg_bg(custom.fg, custom.surface)
+    assert custom.role_style(.Overlay) == terminal.style_fg_bg(custom.fg, custom.overlay)
+}

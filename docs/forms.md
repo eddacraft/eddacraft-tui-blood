@@ -76,3 +76,7 @@ closing event, since the stack discards a popped layer.
 
 Run `blood test -k form_focus` for the [form](../pkg/eddatui/form_tests.blood)
 and [nested overlay](../pkg/eddatui/overlay_tests.blood) traces.
+
+For whole panels and custom widgets, [wrap a paint callback](wrappers.md)
+to hide, dim or pad its output. Keep using form availability for focus and
+input routing.

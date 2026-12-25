@@ -30,6 +30,53 @@ pub struct Theme {
     pub success: terminal.Color = terminal.rgb(59, 151, 98),
     pub warning: terminal.Color = terminal.rgb(208, 140, 56),
     pub info: terminal.Color = terminal.rgb(97, 163, 230),
+    pub border: terminal.Color = terminal.rgb(42, 42, 46),
+    pub text_secondary: terminal.Color = terminal.rgb(183, 183, 186),
+    pub text_disabled: terminal.Color = terminal.rgb(103, 103, 108),
+    pub border_interactive: terminal.Color = terminal.rgb(103, 103, 108),
+    pub surface: terminal.Color = terminal.rgb(20, 20, 22),
+    pub overlay: terminal.Color = terminal.rgb(24, 24, 27),
+    pub show_brand: bool = true,
+}
+
+/// Use the terminal's own palette, default canvas and no shell wordmarks.
+pub fn unbranded_theme() -> Theme {
+    Theme {
+        fg: .Default, bg: .Default, accent: terminal.ansi(6), muted: terminal.ansi(8),
+        error: terminal.ansi(1), success: terminal.ansi(2), warning: terminal.ansi(3),
+        info: terminal.ansi(4), border: terminal.ansi(8), text_secondary: terminal.ansi(7),
+        text_disabled: terminal.ansi(8), border_interactive: terminal.ansi(7),
+        surface: .Default, overlay: .Default, show_brand: false,
+    }
+}
+
+@derive(Copy, Eq)
+pub enum Role {
+    Primary, Secondary, Accent, Highlight, HighlightInactive, Success, Warning, Error,
+    BorderSubtle, BorderEmphasis, Info, Blocked, Unknown, Disabled, BorderInteractive,
+    Surface, Overlay, Muted,
+}
+
+/// Resolve the reference semantic roles before adapting to output depth.
+pub fn Theme.role_style(theme: Theme, role: Role) -> terminal.Style {
+    match role {
+        .Primary => terminal.style_fg_bg(theme.fg, theme.bg),
+        .Secondary | .Muted | .Unknown => terminal.style_fg(theme.muted),
+        .Accent => terminal.style_full(theme.accent, .Default, terminal.ATTR_BOLD),
+        .Highlight => terminal.style_full(theme.bg, theme.accent, terminal.ATTR_BOLD),
+        .HighlightInactive => terminal.style_full(theme.fg, theme.border, terminal.ATTR_BOLD),
+        .Success => terminal.style_full(theme.success, .Default, terminal.ATTR_BOLD),
+        .Warning => terminal.style_full(theme.warning, .Default, terminal.ATTR_BOLD),
+        .Error => terminal.style_full(theme.error, .Default, terminal.ATTR_BOLD),
+        .BorderSubtle => terminal.style_fg(theme.border),
+        .BorderEmphasis => terminal.style_fg(theme.accent),
+        .Info => terminal.style_full(theme.info, .Default, terminal.ATTR_BOLD),
+        .Blocked => terminal.style_full(theme.bg, theme.error, terminal.ATTR_BOLD),
+        .Disabled => terminal.style_fg(theme.text_disabled),
+        .BorderInteractive => terminal.style_fg(theme.border_interactive),
+        .Surface => terminal.style_fg_bg(theme.fg, theme.surface),
+        .Overlay => terminal.style_fg_bg(theme.fg, theme.overlay),
+    }
 }
 
 @derive(Copy)

@@ -1,0 +1,107 @@
+namespace eddatui
+
+@derive(Copy, Eq)
+pub struct Padding {
+    pub left: u16 = 0,
+    pub top: u16 = 0,
+    pub right: u16 = 0,
+    pub bottom: u16 = 0,
+}
+
+@derive(Copy, Eq)
+pub struct Wrapper {
+    pub visible: bool = true,
+    pub enabled: bool = true,
+    pub padding: Padding = Padding {},
+}
+
+pub fn Padding.inner(p: Padding, area: ui.tokens.Area) -> ui.tokens.Area {
+    let dx = p.left.to_u64() + p.right.to_u64()
+    let dy = p.top.to_u64() + p.bottom.to_u64()
+    let x = area.x.to_u64() + p.left.to_u64()
+    let y = area.y.to_u64() + p.top.to_u64()
+    if x > 65535 || y > 65535 || dx >= area.w.to_u64() || dy >= area.h.to_u64() {
+        return ui.tokens.Area.zero()
+    }
+    terminal.rect(x, y, area.w.to_u64() - dx, area.h.to_u64() - dy)
+}
+
+// A terminal write may erase partners outside its clip. Save only glyphs
+// straddling a vertical edge, so a stateful body can run once for all rows.
+@derive(Copy)
+priv struct EdgeCell {
+    x: u64,
+    y: u64,
+    cell: terminal.Cell,
+}
+
+priv fn save_edges(grid: terminal.Grid, clip: ui.tokens.Area) -> Vec<EdgeCell> {
+    let saved = Vec.new<EdgeCell>()
+    for y: u64 in clip.y.to_u64()..clip.bottom() {
+        let end = 0u64
+        for edge in [clip.x.to_u64(), clip.right()] {
+            if edge < end || edge >= grid.cols || terminal.cell_width(grid, edge, y) != 0 { continue }
+            let start = edge
+            while start > 0 && terminal.cell_width(grid, start, y) == 0 { start -= 1 }
+            end = edge
+            while end < grid.cols && terminal.cell_width(grid, end, y) == 0 { end += 1 }
+            for x: u64 in start..end {
+                saved.push(EdgeCell { x, y, cell: terminal.cell(grid, x, y) })
+            }
+        }
+    }
+    saved
+}
+
+priv fn restore_edges(mut grid: terminal.Grid, saved: [EdgeCell]) {
+    // Clear any new glyph that overlaps a protected span before restoring
+    // its old cells, including pool references and link slots.
+    for item in saved {
+        if grid.clip.contains(item.x, item.y) && terminal.cell(grid, item.x, item.y) != item.cell {
+            terminal.put_char(mut grid, item.x, item.y, std.text.Char(32), terminal.default_style())
+        }
+    }
+    for item in saved {
+        if terminal.cell(grid, item.x, item.y) != item.cell {
+            let i = item.y * grid.cols + item.x
+            grid.next_a.set(i, item.cell.a)
+            grid.next_b.set(i, item.cell.b)
+            terminal.mark_row_damaged(mut grid, item.y)
+        }
+    }
+}
+
+priv fn dim_widget(mut grid: terminal.Grid, clip: ui.tokens.Area) {
+    let dim = ui.tokens.ATTR_DIM.to_u64() << ui.tokens.CELL_ATTR_SHIFT
+    for y: u64 in clip.y.to_u64()..clip.bottom() {
+        let row = intact_span(grid, terminal.rect(clip.x.to_u64(), y, clip.w.to_u64(), 1))
+        let changed = false
+        for x: u64 in row.x.to_u64()..row.right() {
+            let i = y * grid.cols + x
+            let a = grid.next_a.get(i)
+            if (a & dim) == 0 {
+                grid.next_a.set(i, a | dim)
+                changed = true
+            }
+        }
+        if changed { terminal.mark_row_damaged(mut grid, y) }
+    }
+}
+
+/// Inset the layout before clipping. A visible body draws once, then a
+/// disabled wrapper dims all complete cells in the visible inner rectangle.
+pub fn Wrapper.draw<S>(
+    wrapper: Wrapper, mut grid: terminal.Grid, area: ui.tokens.Area, mut state: S,
+    paint: (mut S, mut terminal.Grid, move ui.tokens.Area) -> (),
+) {
+    if !wrapper.visible { return }
+    let inner = wrapper.padding.inner(area)
+    let clip = inner.intersect(terminal.clip_rect(grid))
+    if clip.is_empty() { return }
+    let saved = save_edges(grid, clip)
+    terminal.push_clip(mut grid, clip)
+    paint(mut state, mut grid, move inner)
+    restore_edges(mut grid, saved)
+    if !wrapper.enabled { dim_widget(mut grid, clip) }
+    terminal.pop_clip(mut grid)
+}

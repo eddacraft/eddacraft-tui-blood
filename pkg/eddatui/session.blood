@@ -32,3 +32,12 @@ pub fn open_session_fds(input: i32, output: i32, mouse: bool) -> Session
     let code = terminal.Host.close(move host)
     if code == std.os.ENOTTY { .Plain } else { .Failed { code } }
 }
+
+/// Borrow the active owner's host for a nested loop. Inherit its modes,
+/// return the callback result unchanged and leave teardown to the owner.
+pub fn reuse_session<S>(
+    mut host: terminal.Host, mut state: S, run: (mut S, mut terminal.Host) -> bool,
+) -> bool needs { terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {
+    if !host.is_tty() { return false }
+    run(mut state, mut host)
+}

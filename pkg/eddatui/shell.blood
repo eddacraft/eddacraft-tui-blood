@@ -1,7 +1,7 @@
 namespace eddatui
 
 @derive(Copy, Eq)
-pub enum Chrome { Plain, Branded }
+pub enum Chrome { Plain, Branded, Unbranded }
 
 /// The full-width rows available for application content.
 @derive(Copy, Eq)
@@ -39,10 +39,17 @@ pub fn render_shell(
     if grid.rows == 0 || grid.cols == 0 {
         return ContentArea { top: 0, cols: grid.cols, rows: 0 }
     }
+    let accent = adapt_style(theme.role_style(.Accent), depth)
+    let muted = adapt_style(theme.role_style(.Muted), depth)
+    if chrome == .Unbranded || !theme.show_brand {
+        let _ = terminal.put_str(mut grid, 0, 0, terminal.sanitize(title), accent)
+        if grid.rows > 1 {
+            let _ = terminal.put_str(mut grid, 0, grid.rows - 1, terminal.sanitize(hints), muted)
+        }
+        return ContentArea { top: 1, cols: grid.cols, rows: if grid.rows > 1 { grid.rows - 2 } else { 0 } }
+    }
     let branded = chrome == .Branded
     let brand_name = if branded { "[■] eddacraft" } else { "eddacraft" }
-    let accent = adapt_style(terminal.style_full(theme.accent, .Default, terminal.ATTR_BOLD), depth)
-    let muted = adapt_style(terminal.style_fg(theme.muted), depth)
     let text = adapt_style(terminal.style_fg(theme.fg), depth)
     let x = terminal.put_str(mut grid, 0, 0, brand_name, accent)
     let title_x = terminal.put_str(mut grid, x, 0, " > ", muted)

@@ -29,6 +29,27 @@ adds motion and SGR mouse reports. Keyboard negotiation and capability
 probes are disabled. Its exit cleanup saves the inverse of each mode
 before writing that mode. There is no second application cleanup handler.
 
+## Reuse the active host
+
+Inside the `.Active` arm, call
+`eddatui.reuse_session(mut host, mut state, run)` for a nested loop.
+The callback takes mutable borrows of your state and the same
+`terminal.Host`, in that order, and returns a boolean. The outer loop
+receives that result unchanged and retains the host even after a false
+result. Only the outer owner closes it. Keep the inherited mouse and
+terminal modes unchanged inside the callback.
+
+An inactive host returns false without calling the loop. Supply the host
+from `.Active`. The toolkit also marks some descriptor-backed test hosts
+active, so the flag alone cannot prove terminal ownership. Reuse is a
+synchronous borrow within one process. Opening an independent interactive
+session still returns `EBUSY`.
+
+The [probe](../examples/session_probe/main.blood) exercises both mouse
+settings on private Linux PTYs with separately opened input and output
+descriptors. It checks raw termios during the callback and after it returns,
+exact entry and teardown bytes and final termios and file status flags.
+
 ## Capabilities
 
 Use the [probe manifest](../examples/session_probe/package.blood) to

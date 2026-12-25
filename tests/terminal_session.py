@@ -38,13 +38,19 @@ class Terminal(unittest.TestCase):
 
     def start(self, case):
         self.case = case
-        self.mouse = case in ("mouse", "graph_reentry", "graph_interrupt")
+        self.mouse = case in ("mouse", "reuse_mouse", "graph_reentry", "graph_interrupt")
         self.wire = bytearray()
         self.master, self.slave = os.openpty()
         self.addCleanup(os.close, self.master)
         self.addCleanup(os.close, self.slave)
         os.set_blocking(self.master, False)
         self.descriptors = [self.slave]
+        output = self.slave
+        if case in ("reuse", "reuse_mouse"):
+            # Separate open file descriptions so either flag restoration can fail.
+            output = os.open(os.ttyname(self.slave), os.O_WRONLY | os.O_NOCTTY)
+            self.addCleanup(os.close, output)
+            self.descriptors.append(output)
         env = {"TERM": "dumb" if case in ("dumb", "graph_plain") else "xterm-256color",
                "EDDATUI_CASE": case}
         if case == "rollback":
@@ -56,9 +62,9 @@ class Terminal(unittest.TestCase):
         # Same session as the parent, separate non-orphaned process group for TSTP.
         self.child = self.enterContext(subprocess.Popen(
             [self.binary], env=env, process_group=0,
-            pass_fds=self.descriptors[1:],
+            pass_fds=self.descriptors[1:] if case == "rollback" else (),
             stdin=subprocess.PIPE if case == "stdin" else self.slave,
-            stdout=subprocess.PIPE if case == "stdout" else self.slave,
+            stdout=subprocess.PIPE if case == "stdout" else output,
             stderr=subprocess.PIPE,
         ))
         self.addCleanup(self.reap)
@@ -133,6 +139,27 @@ class Terminal(unittest.TestCase):
 
     def test_mouse(self):
         self.owner("mouse")
+
+    def reuse(self, case):
+        self.start(case)
+        self.active()
+        # Host.read may temporarily toggle O_NONBLOCK. finish checks both flags and termios.
+        live = termios.tcgetattr(self.slave)
+        self.key()
+        self.expect(b"inner")
+        self.assertEqual(termios.tcgetattr(self.slave), live)
+        self.key()
+        self.expect(b"outer")
+        self.assertEqual(termios.tcgetattr(self.slave), live)
+        self.key()
+        self.finish("OWNER")
+        print(f"PAR-SESSION@2 {case}")
+
+    def test_reuse(self):
+        self.reuse("reuse")
+
+    def test_reuse_mouse(self):
+        self.reuse("reuse_mouse")
 
     def test_graph_reentry(self):
         self.start("graph_reentry")
