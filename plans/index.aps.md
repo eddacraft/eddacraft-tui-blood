@@ -29,6 +29,7 @@ text, resizing or terminal recovery. We will use these checks to judge the port.
 | [Widgets](modules/06-widgets.aps.md) | KIT | Do controls compose and retain focus and selection? |
 | [Optional media](modules/07-media.aps.md) | MEDIA | Which terminals can display and remove images reliably? |
 | [Qualification](modules/08-qualification.aps.md) | QUAL | What can a user install and expect to work? |
+| [Rust comparison](modules/09-parity.aps.md) | PAR | How far can consumers take the same workloads on Blood? |
 
 ## Milestones
 
@@ -77,7 +78,7 @@ feature unimplemented.
 ## Integration evidence
 
 [Review the merged revisions, test counts and workflow runs](verification/integration.md)
-for all 30 items. This closes the implementation plan. The parity matrix
+for the original 30 items. The comparison wave extends that plan. The parity matrix
 still identifies gaps, and publication requires a separate decision.
 
 ## Working with the plan
