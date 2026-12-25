@@ -2,7 +2,7 @@
 
 | ID | Priority | Status |
 | --- | --- | --- |
-| PAR | high | Ready |
+| PAR | high | Complete |
 
 **Last reviewed:** 2026-12-26
 
@@ -73,5 +73,6 @@ Publishing a release remains separate.
 - **Dependencies:** QUAL-002
 - Verification mapping: plans/verification/PAR-005.md
 - **Files:** scripts/{emit-platforms,install-tools}.sh, tests/linked_app.py, .github/workflows/check.yml, docs/platforms.md
-- **Evidence:** Check the [six target jobs](../../docs/platforms.md) at the reviewed revision. Use the run logs for counts. Cross-emitted applications have narrower coverage than a native compiler and full suite. No physical console claim.
-- **Status:** In Progress
+- **Evidence:** The [six-host results](../../docs/qualification.md) cover 235 tests on each Linux host, 25 on Apple silicon and native application runs on Intel macOS and both Windows hosts. Physical consoles remain untested.
+- **Integration:** [PR #22](https://github.com/eddacraft/eddacraft-tui-blood/pull/22) at `276a006`.
+- **Status:** Complete

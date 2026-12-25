@@ -9,10 +9,11 @@ experimental port of [eddacraft-tui 0.6.0](https://github.com/eddacraft/eddacraf
   checkout](docs/installation.md) and print one row from your first frame.
 - **Exploring this repository?** Run the examples below or
   [open the interactive graph](docs/graph.md). Press `q` to exit.
-- **Choosing a target?** [Linux x86-64](docs/qualification.md) has
-  native build and test results. Interactive checks used [WezTerm on
-  a virtual display](docs/console.md). Linux arm64, macOS and Windows
-  have no native results. The pinned Windows path selects plain output.
+- **Choosing a target?** The [platform results](docs/qualification.md)
+  cover full Linux suites on x86-64 and ARM64 and selected macOS ARM64
+  tests. Intel macOS and both Windows targets ran applications compiled
+  from cross-emitted LLVM IR. Windows selects plain output. The
+  [interactive emulator checks](docs/console.md) used Linux x86-64.
 
 ## Run the example
 
@@ -164,9 +165,11 @@ single-cell difference tests.
 
 ## Check the checkout
 
-Pull requests run on Linux x86-64 with Python 3.11+ for the process tests.
+Run these checks on Linux x86-64 with Python 3.11+ for the process tests.
 The installer above verifies the Blood and APS 0.9.0 release archives.
-The workflow skips Linux arm64, macOS, Windows and live console checks.
+See [platform checks](docs/platforms.md) for the other five targets.
+The [dashboard](docs/dashboard.md) and [benchmark](docs/compare.md)
+comparisons in CI also use Rust and Cargo.
 Run `blood check` first after editing sources so frozen commands see the
 accepted checkout.
 
@@ -202,6 +205,9 @@ blood test -k graph_interaction
 blood test -k image_transport
 blood test -k graph_history
 blood test -k qualification
+blood test -k dashboard
+blood test -k graph_scale
+blood test -k widget_wrapper
 python3 tests/consumer.py
 ```
 

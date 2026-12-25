@@ -7,10 +7,31 @@ before opening the console, even with a nonempty `TERM`. The shared
 `eddatui.supports_session_wait(std.os.target())`, allows Linux and macOS
 to try entry. Callers must still handle plain and failed sessions.
 
-| Windows target | Pinned wake path | Linux simulation | Native build | Live console and recovery |
+## Windows application results
+
+[PR #22](https://github.com/eddacraft/eddacraft-tui-blood/pull/22)
+ran three applications per Windows host in
+[run 51832070135](https://github.com/eddacraft/eddacraft-tui-blood/actions/runs/51832070135)
+on 2026-12-25 UTC. Blood 0.0.19 on Linux emitted LLVM IR. Clang on
+each Windows host built the executables. The
+[observer](../tests/linked_app.py) verified the PE architecture of each
+binary and ran it with redirected streams and `TERM=xterm-256color`.
+
+| Host | CPU | Native Clang | Applications passed | Live console and recovery |
 | --- | --- | --- | --- | --- |
-| x86-64 | Unsupported | `unavailable` | Untested | Untested |
-| arm64 | Unsupported | `unavailable` | Untested | Untested |
+| Windows Server 2025 | x86-64 | 20.1.8 | 3 of 3 | Untested |
+| Windows 11 | ARM64 | 22.1.8 | 3 of 3 | Untested |
+
+All six processes exited zero within ten seconds each. On both targets
+the label printed `eddacraft` followed by one newline. The session probe
+wrote only `plain` to stdout. The wait probe selected the real OS and
+wrote only `unavailable` followed by a newline to stderr. Neither probe
+emitted terminal controls. The wait probe returned at the guard before
+opening a host or waiting for input.
+
+The release lacks a native Blood compiler archive for either Windows
+target. These [platform checks](platforms.md) leave the full Blood suite,
+interactive input and mode restoration untested on Windows.
 
 ## Why the pin matters
 
@@ -43,9 +64,12 @@ BLOOD_NO_VERDICT_CACHE=1 blood test -k windows_fallback
 python3 tests/windows_probe.py
 ```
 
-The [observer](../tests/windows_probe.py) uses private PTYs. The synthetic
-`windows-x86-64` and `windows-arm64` inputs both select the Windows OS
-fact. Each must give only `unavailable` on stderr, no `opening host`
+On 2026-12-23 all six [Linux probe cases](../tests/windows_probe.py)
+passed on private PTYs. Both simulated Windows CPUs reported
+`unavailable`. That run included no native Windows build or console.
+
+The synthetic `windows-x86-64` and `windows-arm64` inputs both select
+the Windows OS fact. Each must give only `unavailable` on stderr, no `opening host`
 marker and zero terminal bytes. The Linux x86-64 control exercises the
 first wait, a literal x, a worker wake without input and an 80×24 to
 96×32 resize. A second run sends focus and size reports before and
@@ -55,6 +79,7 @@ six cases compare final terminal modes and descriptor flags.
 
 ## Repeat the native console probe
 
+The following procedure requires a native Blood toolchain for the pin.
 Use a fresh disposable console on each architecture, with both standard
 streams attached. Record the OS build, console application and version,
 CPU, process architecture, compiler versions, checkout and locked revision.
@@ -108,10 +133,10 @@ interactive trace with observed restoration can qualify that target.
 
 ## Linux emulator control
 
-We also ran `EDDATUI_WINDOWS_PROBE=console .blood/windows_probe` on
+In an earlier Linux control we ran `EDDATUI_WINDOWS_PROBE=console .blood/windows_probe` on
 Linux x86-64 in WezTerm 20261213-151505-e404ea20 on an isolated Xvfb
 display. With the probe starting at 80×24, press x and wait for the
 worker prompt. Resizing to 96×32 produced `resize 96x32, closed` and
 exit 0. A separate SIGINT at the first prompt ended by signal 2. Both
 restored termios and input file status flags. This exercises real focus
-reports on Linux. Neither Windows architecture ran.
+reports on Linux. That emulator run exercised neither Windows architecture.

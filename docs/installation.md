@@ -19,7 +19,7 @@ one Bash session with access to public GitHub.
 
 ```sh
 set -eu
-rev=d694e404a352b257e5ff4ce3b6122c3e4ba61d4921a9147b234eeb5e2a08bc12
+rev=276a006164d985c41b6ea61629b8aee8aea600e909f6b92e3a61317c96da82eb
 git clone --no-checkout https://github.com/eddacraft/eddacraft-tui-blood.git source
 git -C source checkout --detach "$rev"
 test "$(git -C source rev-parse HEAD)" = "$rev"
@@ -28,9 +28,9 @@ bash source/scripts/install-tools.sh "$PWD/tools"
 export PATH="$PWD/tools:$PATH"
 ```
 
-This [revision](https://github.com/eddacraft/eddacraft-tui-blood/commit/d694e404a352b257e5ff4ce3b6122c3e4ba61d4921a9147b234eeb5e2a08bc12)
+This [revision](https://github.com/eddacraft/eddacraft-tui-blood/commit/276a006164d985c41b6ea61629b8aee8aea600e909f6b92e3a61317c96da82eb)
 contains the tested library, examples, manifests and lock. The installation
-guide and its test are follow-up files. This is a pinned source checkout.
+test checks those files against this pin.
 The Blood 0.0.19 Git dependency command could not resolve this repository's
 64-character revision during setup, so Git checks out the source directly.
 
@@ -105,7 +105,7 @@ From a [configured checkout](../README.md#run-the-example) that contains
 [this test](../tests/installation.py), run with Python 3.11+.
 
 ```sh
-python3 tests/installation.py d694e404a352b257e5ff4ce3b6122c3e4ba61d4921a9147b234eeb5e2a08bc12
+python3 tests/installation.py 276a006164d985c41b6ea61629b8aee8aea600e909f6b92e3a61317c96da82eb
 ```
 
 The test uses the tools on your path. It compares a clean public clone

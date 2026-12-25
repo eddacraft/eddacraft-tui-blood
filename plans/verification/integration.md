@@ -26,6 +26,9 @@ other target combinations and live console observations.
 | [#16](https://github.com/eddacraft/eddacraft-tui-blood/pull/16) | FLOW-002, MEDIA-003 | `9f60a8d` | 211 | [Run 51283097252](https://github.com/eddacraft/eddacraft-tui-blood/actions/runs/51283097252) |
 | [#17](https://github.com/eddacraft/eddacraft-tui-blood/pull/17) | QUAL-002, FLOW-003 | `d694e40` | 223 | [Run 51285873834](https://github.com/eddacraft/eddacraft-tui-blood/actions/runs/51285873834) |
 | [#18](https://github.com/eddacraft/eddacraft-tui-blood/pull/18) | QUAL-003 | `6e6daa7` | 223 | [Run 51288054644](https://github.com/eddacraft/eddacraft-tui-blood/actions/runs/51288054644) |
+| [#20](https://github.com/eddacraft/eddacraft-tui-blood/pull/20) | PAR-001, PAR-002 | `c7993ee` | 224 | [Run 51829245330](https://github.com/eddacraft/eddacraft-tui-blood/actions/runs/51829245330) |
+| [#21](https://github.com/eddacraft/eddacraft-tui-blood/pull/21) | PAR-003, PAR-004 | `aa765f6` | 235 | [Run 51830853374](https://github.com/eddacraft/eddacraft-tui-blood/actions/runs/51830853374) |
+| [#22](https://github.com/eddacraft/eddacraft-tui-blood/pull/22) | PAR-005 | `276a006` | 235 | [Run 51832070135](https://github.com/eddacraft/eddacraft-tui-blood/actions/runs/51832070135) |
 
 The first change predates the workflow. Its local check used
 `blood test -k package_smoke`. The remaining rows link to the pull
@@ -39,3 +42,12 @@ timeout. Building each disposable probe in one pass kept the original
 limit. In the editor and toast change, a narrower parent clip could
 drop part of a joined glyph even after the original suite passed.
 The corrected run includes both clip edges.
+
+The [comparison](../../docs/compare.md) uses identical inputs. Scrolling
+and overlay text differ across implementations. The [dashboard
+comparison](../../docs/dashboard.md) records glyph differences and
+small-screen clipping. The [platform checks](../../docs/platforms.md)
+cover six targets with different scopes. In the first platform run the
+macOS PTY observer saw kernel-maintained state. The revised observer
+passed all four comparisons. Two local process probes timed out once.
+The unchanged suite passed all 235 tests on retry within the original limits.

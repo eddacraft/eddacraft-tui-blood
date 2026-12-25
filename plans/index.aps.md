@@ -53,7 +53,7 @@ the underlying toolkit already provides a primitive.
 | --- | --- | --- |
 | Styled snapshots and headless tests | BASE-002, PAR-001 | [Partial](../docs/frames.md). Owned cells, focus, cursor and timed events. Two Rust crops checked. [Whole dashboard glyphs](../docs/dashboard.md) differ at both sizes. |
 | Theme overrides, colour depth, shell and status badges | BASE-004, PAR-004 | [Partial](../docs/theme.md). Eight badge meanings, semantic styles and unbranded output at four colour depths. Full Rust theme parity unverified. |
-| Terminal detection, session lifecycle and recovery | TERM-001, TERM-003, PAR-004 | [Partial](../tests/terminal_session.py). Scoped [host reuse](../docs/session.md), Linux PTY and [WezTerm controls](../docs/windows.md#linux-emulator-control) tested. [Windows selects plain output](../docs/windows.md). Native Windows and macOS unverified. |
+| Terminal detection, session lifecycle and recovery | TERM-001, TERM-003, PAR-004, PAR-005 | [Partial](../tests/terminal_session.py). Scoped [host reuse](../docs/session.md), Linux PTY and [WezTerm controls](../docs/windows.md#linux-emulator-control) tested. [Windows selects plain output](../docs/windows.md). [macOS ARM64 PTYs and linked applications](../docs/qualification.md) checked. Physical consoles unverified. |
 | Screen navigation, keyboard, paste, mouse and wake handling | TERM-002 | [Partial](../docs/events.md). Headless routing and private Linux wake and close tests. [Linux WezTerm key, resize and wake](../docs/console.md) observed on a virtual display. Physical consoles untested. |
 | Optional CLI runner and plain output | TERM-004 | [Partial](../docs/runner.md). Global options, dispatch and piped streams tested. Live console entry unverified. |
 | OSC 7501 program status | TERM-005 | [Partial](../pkg/eddatui/program_status_tests.blood). Caller-routed negotiation, limits and cleanup tested. Emulator support unverified. |
@@ -82,8 +82,8 @@ feature unimplemented.
 ## Integration evidence
 
 [Review the merged revisions, test counts and workflow runs](verification/integration.md)
-for the original 30 items. The comparison wave extends that plan. The parity matrix
-still identifies gaps, and publication requires a separate decision.
+for the original 30 items and five comparison items. The parity matrix
+still identifies gaps. Publishing a release requires a separate decision.
 
 ## Working with the plan
 
