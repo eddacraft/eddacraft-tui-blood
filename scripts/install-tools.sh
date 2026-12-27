@@ -11,15 +11,15 @@ checksum=(sha256sum)
 case "$host" in
   Linux:x86_64)
     platform=linux-x86_64
-    digest=1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8
+    digest=0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84
     ;;
   Linux:aarch64)
     platform=linux-arm64
-    digest=248d179c4d42c238a05ab8508b5de2c9ee32782290532274e8056393e46d1e90
+    digest=68a0dd09f4386ee8a39c4120857e015fc94afa1830ca98341bb7a0fb294b2249
     ;;
   Darwin:arm64)
     platform=macos-arm64
-    digest=7cbb55dae59d7224e2d1fb1c6a204a4d360105c258f7a8a0e463637ced922128
+    digest=d480f13c805a11a829297fd5dcc9cb0cef71fbcbbacae87725dd3edaabdbe566
     checksum=(shasum -a 256)
     ;;
   *)
@@ -29,7 +29,7 @@ case "$host" in
 esac
 
 curl -fsSL --retry 3 -o blood.tgz \
-  "https://github.com/anomalyco/blood/releases/download/v0.0.19/blood-0.0.19-$platform.tar.gz"
+  "https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-$platform.tar.gz"
 echo "$digest  blood.tgz" | "${checksum[@]}" -c -
 # Rebuild the standard archive to avoid a TLS relocation mismatch.
 tar -xzf blood.tgz --exclude='*/std-archive/*'

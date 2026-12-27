@@ -103,8 +103,8 @@ Coordinates below are zero-based (column, row) from each saved canvas.
 Ignore the two header lines and the leading `|` before each row. Follow
 each shaft from its source border to the indicated `v`. In the enclosed
 case the two vertical shafts cross the dotted bottom of Inner at row 24.
-A, B and C are inside Inner. All six are inside Outer. The Inner title
-still shares the dotted top border.
+A, B and C are inside Inner. All six are inside Outer. Since Blood
+0.0.25 the Inner title sits one row below its dotted top border.
 
 | Edge | [Branches](../tests/fixtures/graph/branches.frame) | [Enclosed](../tests/fixtures/graph/enclosed.frame) |
 | --- | --- | --- |
