@@ -101,7 +101,7 @@ test "graph_probe FEAS-WRAP@2 translated crops recover every offscreen label" {
         assert start.cols == 24 && start.rows == 8
         continuations(start)
         if name == "enclosed" {
-            assert visible(start, 5, 2, "Outer") && visible(start, 7, 3, "Inner")
+            assert visible(start, 5, 2, "Outer") && visible(start, 7, 4, "Inner")
         }
         for node in s.nodes {
             let left = column(node.rect.x) - 1

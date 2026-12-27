@@ -55,10 +55,9 @@ priv fn graph_wrap(mut node: mermaid.FlowNode) {
 pub fn Graph.new(source: str) -> Graph fails { mermaid.Error } {
     let style = mermaid.Style.dark()
     style.limits = mermaid.Limits { max_nodes: 250 }
-    let diagram = mermaid.parse_with_limits(source, style.limits)?
+    let chart = mermaid.parse_flowchart(source, style.limits)?
     style.auto_turn = false
     style.node_pad_y = 16.0
-    let chart = match move diagram { .Flowchart(chart) => chart }
     let count = chart.nodes.len()
     let limit = style.limits.max_nodes.to_u64()
     if count > limit {

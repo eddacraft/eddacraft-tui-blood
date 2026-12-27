@@ -43,12 +43,12 @@ is an original set of block glyphs.
 ## Blood packages and build tools
 
 The [lockfile](../package.lock) selects nine packages at
-[anomalyco/blood revision 2d107f1](https://github.com/anomalyco/blood/tree/2d107f137191b2c89b36998034017627a48fbf34).
+[anomalyco/blood revision 427981f](https://github.com/anomalyco/blood/tree/427981f4d5a53da52eaa1f70b75170bd23c2de46).
 The [library](../pkg/eddatui/package.blood) depends directly on `tui`,
 `terminal`, `ui.tokens` and `mermaid`. The remaining packages are `ansi`,
 `color`, `fuzzy`, `ui.doc` and `xml`. Package fetch retrieves the sources.
 
-The [installer](../scripts/install-tools.sh) verifies Blood 0.0.19 and
+The [installer](../scripts/install-tools.sh) verifies Blood 0.0.25 and
 APS 0.9.0 archives separately. Only the Linux x86-64 installer includes
 APS, which checks the plans. Blood’s archive
 includes the following files in the tool directory.

@@ -1,6 +1,6 @@
 # Windows wait and wake
 
-Use [plain output](session.md) on Windows with Blood 0.0.19. Both
+Use [plain output](session.md) on Windows. Both
 `eddatui.open_session` and `eddatui.open_session_fds` return `.Plain`
 before opening the console, even with a nonempty `TERM`. The shared
 [guard](../pkg/eddatui/session.blood),
@@ -29,18 +29,25 @@ wrote only `unavailable` followed by a newline to stderr. Neither probe
 emitted terminal controls. The wait probe returned at the guard before
 opening a host or waiting for input.
 
-The release lacks a native Blood compiler archive for either Windows
-target. These [platform checks](platforms.md) leave the full Blood suite,
+Blood 0.0.19 had no native compiler archive for either Windows target.
+These [platform checks](platforms.md) leave the full Blood suite,
 interactive input and mode restoration untested on Windows.
 
-## Why the pin matters
+## Why the guard stays closed
+
+The [lockfile](../package.lock) selects Blood 0.0.25, which includes the
+upstream Windows wake channel. The guard still returns plain output on
+Windows because no native console run has qualified that path here. Use the
+[native probe](#repeat-the-native-console-probe) before changing it.
+
+The original guard came from Blood 0.0.19.
 
 On 2026-12-23 upstream closed [issue 283](https://github.com/anomalyco/blood/issues/283)
 via [PR 392](https://github.com/anomalyco/blood/pull/392), merged into
 `dev` at `6c85874`. The PR reports a Windows 11 x64 run of that fix.
-Our [lockfile](../package.lock) still selects `2d107f137191b2c89b36998034017627a48fbf34`.
+Blood 0.0.19 at `2d107f137191b2c89b36998034017627a48fbf34` predates it.
 
-1. `blood show std.os.target_os` identifies Windows as tag 2. The pinned
+1. `blood show std.os.target_os` identifies Windows as tag 2. The 0.0.19
    [wake code](https://github.com/anomalyco/blood/blob/2d107f137191b2c89b36998034017627a48fbf34/pkg/terminal/wake.blood#L70-L148)
    checks the OS alone. For both CPUs, open returns an inert channel
    with status `-ENOSYS`, signalling does nothing and both wait methods
@@ -110,11 +117,11 @@ screen and echo. Set an external 45-second limit on this single run.
 Missing tools, a cross-build, absent mode evidence or a skipped run leave
 qualification open. Preserve build failures and timeouts in the record.
 
-On this pin expect **unavailable** and exit 0, with no prompt or mode
+With the current guard expect **unavailable** and exit 0, with no prompt or mode
 change. Stop there. Only `console` selects the real OS. An unset probe
 mode does nothing.
 
-For a future reviewed pin and guard update, use a supported non-dumb
+For a future guard update, use a supported non-dumb
 `TERM` and exercise the [same probe](../examples/windows_probe/main.blood).
 
 1. Expect `opening host`, then `First wait. Press x.` Press lowercase x

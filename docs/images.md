@@ -43,11 +43,15 @@ The caller supplies the destination and [colour depth](shell.md).
 Run `blood test -k image_fallback` to check the cells, resize behaviour and
 captured encoder output. The tests use synthetic inputs.
 
-## What the pinned dependencies provide
+## What the reviewed dependencies provide
 
-Blood 0.0.19 pins [terminal, tui and ansi](../package.lock) at
-`2d107f137191b2c89b36998034017627a48fbf34`. Those dependencies supply no
-outbound image transport for the three protocols below. The
+This review covers the `terminal`, `tui` and `ansi` packages from
+Blood 0.0.19 at `2d107f137191b2c89b36998034017627a48fbf34`. The
+[current lock](../package.lock) selects Blood 0.0.25, whose `terminal`
+package adds Sixel detection. We have not repeated the review there.
+
+The 0.0.19 dependencies supply no outbound image transport for the
+three protocols below. The
 [capabilities and probe](https://github.com/anomalyco/blood/blob/2d107f137191b2c89b36998034017627a48fbf34/pkg/terminal/color_caps.blood#L153-L202)
 carry terminal identity, colour and multiplexer facts. The
 [grid encoder](https://github.com/anomalyco/blood/blob/2d107f137191b2c89b36998034017627a48fbf34/pkg/terminal/encode.blood#L1082)
@@ -55,7 +59,7 @@ tracks cells. It has no external image plane to invalidate when a cell
 changes. The [Rust ImagePane](https://github.com/eddacraft/eddacraft-tui/blob/694ef32d9cdef586d4d8a3bcb242318320c90c07/src/widgets/image_pane.rs#L1-L12)
 delegates protocol selection to a separate Rust dependency.
 
-| Protocol | Detection in the pinned toolkit | Direct placement and removal | Cover, repaint and resize |
+| Protocol | Detection in the reviewed toolkit | Direct placement and removal | Cover, repaint and resize |
 | --- | --- | --- | --- |
 | Kitty graphics | [APC replies](https://github.com/anomalyco/blood/blob/2d107f137191b2c89b36998034017627a48fbf34/pkg/terminal/input/replies.blood#L58-L72) get generic framing. [Kitty flags](https://github.com/anomalyco/blood/blob/2d107f137191b2c89b36998034017627a48fbf34/pkg/terminal/input.blood#L187-L204) negotiate the keyboard. Neither confirms a graphics query ID. | No APC image upload, placement IDs or targeted deletion. | No placement tracking to remove covered pixels, restore exposed content or replace a resized placement. |
 | Sixel | [DA1 decoding](https://github.com/anomalyco/blood/blob/2d107f137191b2c89b36998034017627a48fbf34/pkg/terminal/input/escape.blood#L338-L342) produces a payload-free `DeviceAttrs`. The Sixel attribute cannot be read from that event. | No raster encoder, cursor-anchored DCS drawing or image cleanup. | The cell diff cannot track the raster footprint, erase it on cover or resize, or retransmit it on repaint. |

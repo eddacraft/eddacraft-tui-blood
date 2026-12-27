@@ -50,6 +50,8 @@ test "graph_interaction GRAPH-DRAW@1 compare every cell of the other probe cases
             let grid = if dense { terminal.new_grid(64, 56) } else { terminal.new_grid(80, 24) }
             let theme = Theme { muted: terminal.ansi(4) }
             let area = terminal.rect(0, 0, grid.cols, grid.rows)
+            // Outer ends one row below the grid. Turn off fit to compare at 1:1.
+            if name == "nested" { graph.pan(0, 0) }
             graph.draw(mut grid, area, theme)
             let saved = std.sys.Fs.read_text("tests/fixtures/graph/${name}.frame")?
             assert saved.ends_with(graph_rows(grid))

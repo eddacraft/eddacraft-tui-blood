@@ -5,7 +5,7 @@ A job name identifies the intended coverage. Check its checkout revision,
 host architecture, tool versions and actual test counts in the run log.
 See [qualification](qualification.md) for recorded observations.
 
-| OS | CPU | Blood 0.0.19 | Checks on the target |
+| OS | CPU | Blood 0.0.25 | Checks on the target |
 | --- | --- | --- | --- |
 | Linux | x86-64 | Native | Full suite, private terminal tests, label consumer, APS and Rust comparisons |
 | Linux | ARM64 | Native | Full suite, private terminal tests and label consumer |
@@ -54,8 +54,9 @@ descriptor flags exactly, without masking bits or flushing input.
 
 ## Applications compiled on the target
 
-The [pinned release](https://github.com/anomalyco/blood/releases/tag/v0.0.19)
-has no native compiler archive for Intel macOS or either Windows target.
+The [pinned release](https://github.com/anomalyco/blood/releases/tag/v0.0.25)
+has no native compiler archive for Intel macOS or Windows ARM64. Its
+Windows x86-64 archive is experimental and the workflow does not use it.
 On Linux x86-64 run `bash scripts/emit-platforms.sh /new/output/directory`
 with Blood and LLVM 18 on the path. Set `LLVM_LINK` for a differently named
 `llvm-link-18` executable. Pass that directory to the native jobs as

@@ -35,9 +35,9 @@ geometry and both halves of wide cells.
 The diamond splits and rejoins. The cycle's return path runs to the right
 of B and points up into A. The two left-to-right chains remain separate.
 In the nested case, B's path to C crosses the inner group boundary as
-expected. Rounding puts the Inner title on its dotted border. It remains
-readable. The outer border reaches row 23. The scene is 395.9 points tall,
-so some bottom padding falls beyond the grid.
+expected. The Inner title sits one row below its dotted border. The scene
+is 397.15 points tall, so the bottom of the outer border falls one row
+beyond the grid.
 
 The Unicode label occupies 86 cells, or 688 points. Its 720-point node
 starts at x = 20. Centring puts the text at x = 36, which rounds to
@@ -57,8 +57,8 @@ a wrapping budget for a real viewport open.
 
 ## Conversion and counting
 
-The [probe](../examples/graph_probe/main.blood) uses Blood v0.0.19's
-[Mermaid package](https://github.com/anomalyco/blood/tree/v0.0.19/pkg/mermaid)
+The [probe](../examples/graph_probe/main.blood) uses Blood v0.0.25's
+[Mermaid package](https://github.com/anomalyco/blood/tree/v0.0.25/pkg/mermaid)
 through `parse_with_limits` and `layout_with`. The text measurer uses
 `str_width()` with 8 points per column and 16 per row. Tests check the
 advance against a real Unicode grid for 界, é and 👩‍💻. The probe disables

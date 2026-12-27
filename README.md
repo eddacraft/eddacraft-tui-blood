@@ -17,7 +17,7 @@ experimental port of [eddacraft-tui 0.6.0](https://github.com/eddacraft/eddacraf
 
 ## Run the example
 
-Use [Blood 0.0.19](https://github.com/anomalyco/blood/releases/tag/v0.0.19),
+Use [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25),
 Clang 16+ and Git with SHA-256 repository support. For the Linux x86-64
 installer below, use glibc 2.39+ and an Intel Haswell or AMD Zen CPU or
 newer. Blood alone requires glibc 2.27+, but the bundled APS binary
