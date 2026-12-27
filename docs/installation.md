@@ -8,7 +8,7 @@ dependencies. The application lives outside the library checkout.
 
 Use Linux x86-64 with glibc 2.39+, an Intel Haswell or AMD Zen CPU
 or newer, Clang 16+ and Git 2.x with SHA-256 repository support.
-The commands install Blood 0.0.19 and APS 0.9.0 in a local tools
+The commands install Blood 0.0.25 and APS 0.9.0 in a local tools
 directory using Bash, curl, tar, gzip and sha256sum. Blood alone
 requires glibc 2.27+. The bundled APS executable needs glibc 2.39+.
 If your Clang executable has a version suffix, first set `BLOOD_CC` to
@@ -19,7 +19,7 @@ one Bash session with access to public GitHub.
 
 ```sh
 set -eu
-rev=276a006164d985c41b6ea61629b8aee8aea600e909f6b92e3a61317c96da82eb
+rev=16b98196cd66cd4759f2aa6a8919be7218bd8ca9efdec513f5386e85d6aae4a7
 git clone --no-checkout https://github.com/eddacraft/eddacraft-tui-blood.git source
 git -C source checkout --detach "$rev"
 test "$(git -C source rev-parse HEAD)" = "$rev"
@@ -28,10 +28,10 @@ bash source/scripts/install-tools.sh "$PWD/tools"
 export PATH="$PWD/tools:$PATH"
 ```
 
-This [revision](https://github.com/eddacraft/eddacraft-tui-blood/commit/276a006164d985c41b6ea61629b8aee8aea600e909f6b92e3a61317c96da82eb)
+This [revision](https://github.com/eddacraft/eddacraft-tui-blood/commit/16b98196cd66cd4759f2aa6a8919be7218bd8ca9efdec513f5386e85d6aae4a7)
 contains the tested library, examples, manifests and lock. The installation
 test checks those files against this pin.
-The Blood 0.0.19 Git dependency command could not resolve this repository's
+The Blood 0.0.25 Git dependency command could not resolve this repository's
 64-character revision during setup, so Git checks out the source directly.
 
 ## Create the application
@@ -45,7 +45,7 @@ mkdir app
 cp source/package.lock package.lock
 cat > workspace.blood <<'BLOOD'
 Workspace {
-    toolchain: "0.0.19"
+    toolchain: "0.0.25"
     members: ["app", "source/pkg/eddatui"]
 }
 BLOOD
@@ -105,7 +105,7 @@ From a [configured checkout](../README.md#run-the-example) that contains
 [this test](../tests/installation.py), run with Python 3.11+.
 
 ```sh
-python3 tests/installation.py 276a006164d985c41b6ea61629b8aee8aea600e909f6b92e3a61317c96da82eb
+python3 tests/installation.py 16b98196cd66cd4759f2aa6a8919be7218bd8ca9efdec513f5386e85d6aae4a7
 ```
 
 The test uses the tools on your path. It sets `BLOOD_JOBS=2` to limit
