@@ -4,6 +4,7 @@ Build terminal screens in Blood with styled text, forms, live logs,
 JSON dashboards and selectable graphs. You can render a screen into
 memory for tests or own a full-screen terminal session. This is an
 experimental port of [eddacraft-tui 0.6.0](https://github.com/eddacraft/eddacraft-tui/tree/694ef32d9cdef586d4d8a3bcb242318320c90c07).
+It runs alongside the Rust library while Blood matures and does not replace it.
 
 - **Using the library in your own application?** [Install a pinned
   checkout](docs/installation.md) and print one row from your first frame.
