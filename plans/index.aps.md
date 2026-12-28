@@ -6,6 +6,10 @@ The [status screen](../examples/status) renders through the public Blood
 API. The [frame harness](../docs/frames.md) compares styled cells, cursor
 and focus. The [dashboard parser](../docs/spec.md) checks component graphs.
 
+This port runs alongside the Rust [eddacraft-tui](https://github.com/eddacraft/eddacraft-tui)
+while Blood matures. New work follows Blood releases and changes in the Rust
+library. The gaps in the parity matrix are a record, not a backlog.
+
 ## Problem & Success Criteria
 
 A small demo can draw a convincing screen while hiding failures in streaming
