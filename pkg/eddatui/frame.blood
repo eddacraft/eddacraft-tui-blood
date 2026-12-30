@@ -47,7 +47,7 @@ pub struct FrameStep<E> {
 }
 
 /// Update once per input, paint a blank grid and capture the returned focus ID.
-pub fn replay<S, E>(
+pub fn replay<S: std.Storable, E>(
     cols: u64, rows: u64, move state: S, steps: [FrameStep<E>],
     update: (move S, E, u64) -> S,
     paint: (S, mut terminal.Grid, u64) -> str,

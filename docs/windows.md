@@ -35,7 +35,7 @@ interactive input and mode restoration untested on Windows.
 
 ## Why the guard stays closed
 
-The [lockfile](../package.lock) selects Blood 0.0.25, which includes the
+The [lockfile](../package.lock) selects Blood 0.0.28, which includes the
 upstream Windows wake channel. The guard still returns plain output on
 Windows because no native console run has qualified that path here. Use the
 [native probe](#repeat-the-native-console-probe) before changing it.
