@@ -1,6 +1,6 @@
 # Native qualification and runtime measurements
 
-The checkout now pins Blood 0.0.25. The dated results below used Blood
+The checkout now pins Blood 0.0.28. The dated results below used Blood
 0.0.19 and have not been repeated on every host.
 
 ## Hosted checks on six targets

@@ -101,7 +101,9 @@ test "widget_wrapper PAR-STYLE@2 protect a pooled edge and remove a new partial 
     let wrapper = Wrapper {}
     wrapper.draw(mut grid, terminal.rect(1, 0, 6, 1), mut trace, paint_word)
     assert terminal.cell(grid, 0, 0) == original && terminal.cell(grid, 1, 0) == partner
-    assert terminal.cell(grid, 2, 0) == terminal.blank_cell()
+    // The other half of the removed glyph keeps the widget's background.
+    assert terminal.cell_text(grid, 2, 0) == " " && terminal.cell_width(grid, 2, 0) == 1
+    assert terminal.cell_style(grid, 2, 0) == terminal.style_full(terminal.default_style().fg, terminal.ansi(5), terminal.default_style().attr)
     assert terminal.cell_text(grid, 3, 0) == "A"
     assert terminal.verify_invariants(grid)
 }
