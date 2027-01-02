@@ -57,8 +57,8 @@ a wrapping budget for a real viewport open.
 
 ## Conversion and counting
 
-The [probe](../examples/graph_probe/main.blood) uses Blood v0.0.28's
-[Mermaid package](https://github.com/anomalyco/blood/tree/v0.0.28/pkg/mermaid)
+The [probe](../examples/graph_probe/main.blood) uses Blood v0.0.30's
+[Mermaid package](https://github.com/anomalyco/blood/tree/v0.0.30/pkg/mermaid)
 through `parse_with_limits` and `layout_with`. The text measurer uses
 `str_width()` with 8 points per column and 16 per row. Tests check the
 advance against a real Unicode grid for 界, é and 👩‍💻. The probe disables

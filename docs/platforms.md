@@ -5,7 +5,7 @@ A job name identifies the intended coverage. Check its checkout revision,
 host architecture, tool versions and actual test counts in the run log.
 See [qualification](qualification.md) for recorded observations.
 
-| OS | CPU | Blood 0.0.28 | Checks on the target |
+| OS | CPU | Blood 0.0.30 | Checks on the target |
 | --- | --- | --- | --- |
 | Linux | x86-64 | Native | Full suite, private terminal tests, label consumer, APS and Rust comparisons |
 | Linux | ARM64 | Native | Full suite, private terminal tests and label consumer |
@@ -19,7 +19,8 @@ See [qualification](qualification.md) for recorded observations.
 The [installer](../scripts/install-tools.sh) selects the archive by OS and
 CPU and verifies SHA-256 before extraction. APS runs on Linux x86-64 only.
 For an ARM64 checkout use the same [setup](../README.md#run-the-example)
-with Python 3.13, Clang and Git with SHA-256 support. Use `shasum` on
+with Python 3.13, Clang and Git with SHA-256 support. Linux ARM64 needs
+Clang 18 or later. macOS ARM64 needs Apple Clang 17 or later. Use `shasum` on
 macOS or `sha256sum` on Linux. Then run
 
 ```sh
@@ -54,7 +55,7 @@ descriptor flags exactly, without masking bits or flushing input.
 
 ## Applications compiled on the target
 
-The [pinned release](https://github.com/anomalyco/blood/releases/tag/v0.0.28)
+The [pinned release](https://github.com/anomalyco/blood/releases/tag/v0.0.30)
 has no native compiler archive for Intel macOS or Windows ARM64. Its
 Windows x86-64 archive is experimental and the workflow does not use it.
 On Linux x86-64 run `bash scripts/emit-platforms.sh /new/output/directory`

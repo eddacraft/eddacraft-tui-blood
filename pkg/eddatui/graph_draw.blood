@@ -150,7 +150,7 @@ priv fn graph_paint(graph: Graph, mut grid: terminal.Grid, view: GraphView, them
         let width = label.text.str_width().to_f32() * 8.0 / view.camera.scale
         let padding = if label.align is .Left { 0.0 } else { (label.w - width) * 0.5 }
         let ink = if label.align is .Left { muted } else { style }
-        // Mermaid 0.0.28 numbers groups, then nodes, then edge labels.
+        // Mermaid 0.0.30 numbers groups, then nodes, then edge labels.
         let group = label.group.to_u64()
         let base = graph.scene.subgraphs.len()
         let offset = mermaid.Pt {}

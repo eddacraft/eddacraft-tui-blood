@@ -48,7 +48,7 @@ The [library](../pkg/eddatui/package.blood) depends directly on `tui`,
 `terminal`, `ui.tokens` and `mermaid`. The remaining packages are `ansi`,
 `color`, `fuzzy`, `ui.doc` and `xml`. Package fetch retrieves the sources.
 
-The [installer](../scripts/install-tools.sh) verifies Blood 0.0.28 and
+The [installer](../scripts/install-tools.sh) verifies Blood 0.0.30 and
 APS 0.9.0 archives separately. Only the Linux x86-64 installer includes
 APS, which checks the plans. Blood’s archive
 includes the following files in the tool directory.

@@ -29,7 +29,7 @@ blood --frozen build graph.main -o .blood/graph
 ## Embed the graph
 
 Declare Mermaid in the [consumer manifest](../examples/graph/package.blood)
-to handle `mermaid.Error`. The library uses Blood 0.0.28's layout engine
+to handle `mermaid.Error`. The library uses Blood 0.0.30's layout engine
 without additional capabilities. Keep one graph across frames. This
 example requests a readable C before the first draw.
 

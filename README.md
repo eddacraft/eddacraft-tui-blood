@@ -18,10 +18,11 @@ It runs alongside the Rust library while Blood matures and does not replace it.
 
 ## Run the example
 
-Use [Blood 0.0.28](https://github.com/anomalyco/blood/releases/tag/v0.0.28),
-Clang 16+ and Git with SHA-256 repository support. For the Linux x86-64
-installer below, use glibc 2.39+ and an Intel Haswell or AMD Zen CPU or
-newer. Blood alone requires glibc 2.27+, but the bundled APS binary
+Use [Blood 0.0.30](https://github.com/anomalyco/blood/releases/tag/v0.0.30),
+Clang 16+ on x86-64, and Git with SHA-256 repository support. Linux ARM64
+needs Clang 18 or later. macOS ARM64 needs Apple Clang 17 or later. For the
+Linux x86-64 installer below, use glibc 2.39+ and an Intel Haswell or AMD Zen
+CPU or newer. Blood alone requires glibc 2.27+, but the bundled APS binary
 requests glibc 2.39 symbols. The installer uses Bash, curl, tar, gzip,
 sha256sum and standard file tools.
 
