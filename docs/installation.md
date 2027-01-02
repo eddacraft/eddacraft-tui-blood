@@ -7,7 +7,7 @@ dependencies. The application lives outside the library checkout.
 ## Prepare an empty directory
 
 Use Linux x86-64 with glibc 2.39+, an Intel Haswell or AMD Zen CPU
-or newer, Clang 16+ and Git 2.x with SHA-256 repository support.
+or newer, Clang 19+ and Git 2.x with SHA-256 repository support.
 The commands install Blood 0.0.28 and APS 0.9.0 in a local tools
 directory using Bash, curl, tar, gzip and sha256sum. Blood alone
 requires glibc 2.27+. The bundled APS executable needs glibc 2.39+.
