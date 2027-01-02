@@ -13,6 +13,10 @@ jobs:
     env:
       BLOOD_NO_VERDICT_CACHE: "1"
     steps:
+      - name: Match checkout object format
+        shell: bash
+        run: |
+          if [[ ${#GITHUB_SHA} == 64 ]]; then echo GIT_DEFAULT_HASH=sha256 >> "$GITHUB_ENV"; fi
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
@@ -20,9 +24,21 @@ jobs:
         run: |
           git rev-parse HEAD
           echo 'This job covers Linux x86-64. Physical consoles remain untested.' | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Install Blood and APS
+      - name: Select Clang 19
+        run: |
+          if ! command -v clang-19; then
+            sudo apt-get update -qq
+            sudo apt-get install -y clang-19
+          fi
+          echo "BLOOD_CC=$(command -v clang-19)" >> "$GITHUB_ENV"
+          echo /usr/lib/llvm-19/bin >> "$GITHUB_PATH"
+      - name: Require Clang 19 or later
+        shell: bash
         run: |
           clang --version
+          test "$(clang -dumpversion | cut -d. -f1)" -ge 19
+      - name: Install Blood and APS
+        run: |
           python3 --version
           tools=$(mktemp -d "$RUNNER_TEMP/tools.XXXXXXXX")
           bash scripts/install-tools.sh "$tools"
@@ -60,18 +76,41 @@ jobs:
     env:
       BLOOD_NO_VERDICT_CACHE: "1"
     steps:
+      - name: Match checkout object format
+        shell: bash
+        run: |
+          if [[ ${#GITHUB_SHA} == 64 ]]; then echo GIT_DEFAULT_HASH=sha256 >> "$GITHUB_ENV"; fi
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.13'
+      - name: Select Clang 19
+        if: runner.os == 'Linux'
+        run: |
+          if ! command -v clang-19; then
+            sudo apt-get update -qq
+            sudo apt-get install -y clang-19
+          fi
+          echo "BLOOD_CC=$(command -v clang-19)" >> "$GITHUB_ENV"
+          echo /usr/lib/llvm-19/bin >> "$GITHUB_PATH"
+      - name: Select upstream Clang on macOS
+        if: runner.os == 'macOS'
+        run: |
+          if ! test -x "$(brew --prefix llvm)/bin/clang"; then brew install llvm; fi
+          echo "BLOOD_CC=$(brew --prefix llvm)/bin/clang" >> "$GITHUB_ENV"
+          echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
+      - name: Require Clang 19 or later
+        shell: bash
+        run: |
+          clang --version
+          test "$(clang -dumpversion | cut -d. -f1)" -ge 19
       - name: Install native Blood
         run: |
           git rev-parse HEAD
           uname -a
           test "$RUNNER_ARCH" = ARM64
-          clang --version
           python3 --version
           tools=$(mktemp -d "$RUNNER_TEMP/tools.XXXXXXXX")
           bash scripts/install-tools.sh "$tools"
@@ -100,9 +139,26 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
+      - name: Match checkout object format
+        shell: bash
+        run: |
+          if [[ ${#GITHUB_SHA} == 64 ]]; then echo GIT_DEFAULT_HASH=sha256 >> "$GITHUB_ENV"; fi
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Select Clang 19
+        run: |
+          if ! command -v clang-19; then
+            sudo apt-get update -qq
+            sudo apt-get install -y clang-19
+          fi
+          echo "BLOOD_CC=$(command -v clang-19)" >> "$GITHUB_ENV"
+          echo /usr/lib/llvm-19/bin >> "$GITHUB_PATH"
+      - name: Require Clang 19 or later
+        shell: bash
+        run: |
+          clang --version
+          test "$(clang -dumpversion | cut -d. -f1)" -ge 19
       - name: Cross-emit the public examples
         run: |
           git rev-parse HEAD
@@ -133,6 +189,10 @@ jobs:
       TARGET: ${{ matrix.target }}
       EXPECTED_ARCH: ${{ matrix.arch }}
     steps:
+      - name: Match checkout object format
+        shell: bash
+        run: |
+          if [[ ${#GITHUB_SHA} == 64 ]]; then echo GIT_DEFAULT_HASH=sha256 >> "$GITHUB_ENV"; fi
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
@@ -140,6 +200,17 @@ jobs:
         with:
           name: app-ir
           path: ir
+      - name: Select upstream Clang on macOS
+        if: runner.os == 'macOS'
+        run: |
+          if ! test -x "$(brew --prefix llvm)/bin/clang"; then brew install llvm; fi
+          echo "BLOOD_CC=$(brew --prefix llvm)/bin/clang" >> "$GITHUB_ENV"
+          echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
+      - name: Require Clang 19 or later
+        shell: bash
+        run: |
+          clang --version
+          test "$(clang -dumpversion | cut -d. -f1)" -ge 19
       - name: Compile and run on Intel macOS
         if: runner.os == 'macOS'
         run: |
@@ -147,7 +218,6 @@ jobs:
           sw_vers
           uname -a
           test "$RUNNER_ARCH" = "$EXPECTED_ARCH"
-          clang --version
           clang -arch x86_64 -O2 ir/label.ll -o ir/label
           file ir/label
           python3 tests/linked_app.py label ir
