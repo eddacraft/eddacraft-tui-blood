@@ -7,7 +7,7 @@ The widgets and ANSI encoders produce different output.
 
 ## Reproduce
 
-Use Blood 0.0.28, Clang 16 or later, Python 3.11 or later, Rust 1.88
+Use Blood 0.0.30, Clang 16 or later, Python 3.11 or later, Rust 1.88
 or later and Cargo. Set `BLOOD_CC` to the Clang executable. From the
 Blood checkout, point `EDDACRAFT_TUI` at a clean clone of the public
 [eddacraft-tui revision](https://github.com/eddacraft/eddacraft-tui/tree/694ef32d9cdef586d4d8a3bcb242318320c90c07).

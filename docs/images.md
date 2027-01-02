@@ -47,7 +47,7 @@ captured encoder output. The tests use synthetic inputs.
 
 This review covers the `terminal`, `tui` and `ansi` packages from
 Blood 0.0.19 at `2d107f137191b2c89b36998034017627a48fbf34`. The
-[current lock](../package.lock) selects Blood 0.0.28, whose `terminal`
+[current lock](../package.lock) selects Blood 0.0.30, whose `terminal`
 package adds Sixel detection. We have not repeated the review there.
 
 The 0.0.19 dependencies supply no outbound image transport for the

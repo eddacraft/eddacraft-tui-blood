@@ -105,7 +105,7 @@ priv fn scene(name: str) -> mermaid.Scene fails { mermaid.Error } {
 priv fn layout_scene(name: str, diagram: mermaid.Diagram) -> mermaid.Scene fails { mermaid.Error } {
     let style = mermaid.Style.dark()
     style.limits = bounds(name)
-    // Layout in Blood 0.0.28 accepts oversized pre-parsed diagrams.
+    // Layout in Blood 0.0.30 accepts oversized pre-parsed diagrams.
     let max_nodes = style.limits.max_nodes.to_u64()
     if diagram is .Flowchart(chart) && chart.nodes.len() > max_nodes {
         fail mermaid.Error.LimitExceeded { kind: .Nodes, limit: max_nodes, line: 1, col: 1 }
